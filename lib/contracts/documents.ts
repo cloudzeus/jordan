@@ -9,6 +9,7 @@ import { bunnyDownload } from '@/lib/bunny';
 import { uploadEntityFile } from '@/lib/entity-files/service';
 import { optionsView } from './options';
 import { InstallGuideSchema, type InstallGuide } from '@/lib/install-guide/guide';
+import { scopeExcluded } from '@/lib/install-recipes-core';
 import { composeContractDoc } from './ai';
 import { renderContractPdf, type ContractPdfData } from './pdf';
 import {
@@ -99,6 +100,8 @@ export async function generateDocument(contractId: string, partyId: string | nul
     milestones: milestones.map((m) => ({ title: m.title, deliverables: m.deliverables, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, amount: m.amount })),
     total: party ? fee : t.gross, terms: c.terms, customerText: party ? null : c.customerText,
     instructions: await instructionsFor(c.id, party ? { kind: 'PARTY', partyId: party.id } : { kind: 'CUSTOMER' }),
+    // Στο συνεργείο δεν λέμε «δεν περιλαμβάνεται»: εκείνο εκτελεί ό,τι του αναθέτουμε στις γραμμές του.
+    excluded: party ? [] : scopeExcluded(c.offerScope),
     guides: guides.map(toPromptGuide),
   }, { userId: user.id, contractId: c.id });
 

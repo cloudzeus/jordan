@@ -71,7 +71,7 @@ export async function getContract(id: string) {
     } : null,
     /** Η τοποθεσία ως κείμενο: του χάρτη, ό,τι έγραψε ο πελάτης (π.χ. «Θάσος») ή του συνδεδεμένου έργου. */
     siteLabel: siteText(c) ?? (projectSite ? projectSiteLine(projectSite) : null),
-    startDate: ds(c.startDate), endDate: ds(c.endDate), validUntil: ds(c.validUntil), vatRate: c.vatRate, terms: c.terms,
+    startDate: ds(c.startDate), endDate: ds(c.endDate), validUntil: ds(c.validUntil), vatRate: c.vatRate, offerScope: c.offerScope, terms: c.terms,
     acceptedAt: c.acceptedAt?.toISOString() ?? null, activatedAt: c.activatedAt?.toISOString() ?? null, completedAt: c.completedAt?.toISOString() ?? null,
     createdAt: c.createdAt.toISOString(), updatedAt: c.updatedAt.toISOString(),
     totals: t,
@@ -149,7 +149,7 @@ function headerData(input: ContractInput, keepSiteText = false) {
     customerName: input.customerName, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
     ...text,
     siteFormatted: s?.formatted ?? null, siteLat: s?.lat ?? null, siteLng: s?.lng ?? null, siteSource: s?.source ?? null, sitePrecision: s?.precision ?? null,
-    startDate: d(input.startDate), endDate: d(input.endDate), validUntil: d(input.validUntil), vatRate: input.vatRate, terms: input.terms,
+    startDate: d(input.startDate), endDate: d(input.endDate), validUntil: d(input.validUntil), vatRate: input.vatRate, offerScope: input.offerScope, terms: input.terms,
     customerText: input.customerText,
     ...(input.floorPlanId !== undefined ? { floorPlanId: input.floorPlanId } : {}),
   };

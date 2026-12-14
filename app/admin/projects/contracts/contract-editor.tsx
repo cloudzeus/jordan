@@ -30,11 +30,12 @@ import type { FloorPlanItem } from '@/lib/floorplan/offer-core';
 import type { PlanPin, PlanRoom } from '@/lib/floorplan/saved';
 import { siteLine } from '@/lib/project-site-core';
 import type { ContractView } from '@/lib/contracts/service';
-import type { OfferLine, OfferLineMode } from '@/lib/install-recipes-core';
+import { isOfferScope, OFFER_SCOPES, scopeInclude, type OfferLine, type OfferLineMode, type OfferScope } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { ProjectSiteDialog, type ProjectSiteValue } from '../project-site-dialog';
 import { listRecipesAction } from '../../recipes/actions';
 import { RecipeLinesDialog } from './recipe-lines-dialog';
+import { ScopeSelector } from './editor/scope-selector';
 import { customerTextAction, itemDefaultsAction, saveContractAction } from './actions';
 import { CrewPicker, CustomerPicker, MicButton, type CrewOpt } from './editor/pickers';
 import { RoomsSection } from './editor/rooms-section';
@@ -56,6 +57,8 @@ type Staff = { id: string; label: string; email: string };
 type State = {
   title: string; summary: string; customerText: string | null; kind: ContractKind; trdr: number | null; prospectId: number | null; customerName: string | null; customerEmail: string | null; customerPhone: string | null;
   site: ProjectSiteValue | null; startDate: string | null; endDate: string | null; validUntil: string | null; vatRate: number; terms: string | null;
+  /** Τι περιλαμβάνει η προσφορά (σενάρια 1–4) — κόβει βοηθητικά υλικά ή/και εργασία από τις συνταγές. */
+  offerScope: OfferScope;
   lines: Line[]; parties: Party[]; members: string[]; milestones: EditorMilestone[];
   floorPlanId: string | null; floorPlanTitle: string | null; rooms: PlanRoom[]; pins: PlanPin[];
   tasks: EditorTask[];
@@ -66,13 +69,14 @@ type State = {
 const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const blank = (): State => ({
   title: '', summary: '', customerText: null, kind: 'PRODUCT_INSTALL', trdr: null, prospectId: null, customerName: null, customerEmail: null, customerPhone: null,
-  site: null, startDate: null, endDate: null, validUntil: null, vatRate: 24, terms: null, lines: [], parties: [], members: [], milestones: [],
+  site: null, startDate: null, endDate: null, validUntil: null, vatRate: 24, terms: null, offerScope: 'FULL', lines: [], parties: [], members: [], milestones: [],
   floorPlanId: null, floorPlanTitle: null, rooms: [], pins: [], tasks: [], optionChoices: {},
 });
 function fromView(c: ContractView): State {
   return {
     title: c.title, summary: c.summary, customerText: c.customerText, kind: c.kind as ContractKind, trdr: c.trdr, prospectId: c.trdr ? null : c.prospectId, customerName: c.customerName, customerEmail: c.customerEmail, customerPhone: c.customerPhone,
     site: c.site, startDate: c.startDate, endDate: c.endDate, validUntil: c.validUntil, vatRate: c.vatRate, terms: c.terms,
+    offerScope: isOfferScope(c.offerScope) ? c.offerScope : 'FULL',
     lines: c.lines.map(({ inactive: _i, ...l }) => ({ ...l, uid: l.id })), parties: c.parties, members: c.members.map((m) => m.id),
     milestones: c.milestones.map((m) => ({ ...m, uid: m.id })),
     floorPlanId: c.floorPlanId, floorPlanTitle: c.floorPlan?.title ?? null, rooms: c.floorPlan?.rooms ?? [], pins: c.floorPlan?.pins ?? [],
@@ -268,7 +272,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   const items = React.useRef(new Map<number, FloorPlanItem>());
 
   /** Γραμμές για τους χώρους `ids` (ή όλους) — οι υπόλοιπες γραμμές μένουν ως έχουν. Σειρά: χώροι, μετά τα άλλα. */
-  const recalcRooms = async (rooms: PlanRoom[], ids: Set<string> | null, opts = { markupPct, mode: lineMode }) => {
+  const recalcRooms = async (rooms: PlanRoom[], ids: Set<string> | null, opts: { markupPct: number; mode: OfferLineMode; scope: OfferScope } = { markupPct, mode: lineMode, scope: s.offerScope }) => {
     setRecalcing(true);
     try {
     const target = rooms.filter((r) => r.material && (!ids || ids.has(r.id)));
@@ -284,7 +288,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     const missing: string[] = [];
     for (const r of rooms) {
       if (ids && !ids.has(r.id)) continue;
-      const base = { room: r, recipes: recipeMap, items: items.current, markupPct: opts.markupPct, mode: opts.mode };
+      const base = { room: r, recipes: recipeMap, items: items.current, markupPct: opts.markupPct, mode: opts.mode, scope: opts.scope };
       const out = roomLines({ ...base, material: r.material });
       // Εναλλακτικό υλικό (Β): δεύτερο σετ γραμμών του χώρου — ο πελάτης διαλέγει A ή Β.
       const outB = r.material && r.materialB ? roomLines({ ...base, material: r.materialB }) : null;
@@ -308,7 +312,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   // αντικαθιστά το χειροκίνητο κουμπί «Επανυπολογισμός». Τα υλικά ανά χώρο ξαναϋπολογίζονται ήδη αμέσως.
   const recalcT = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => () => { if (recalcT.current) clearTimeout(recalcT.current); }, []);
-  const scheduleRecalc = (next: { markupPct: number; mode: OfferLineMode }) => {
+  const scheduleRecalc = (next: { markupPct: number; mode: OfferLineMode; scope: OfferScope }) => {
     if (readOnly) return;
     if (recalcT.current) clearTimeout(recalcT.current);
     const rooms = s.rooms;
@@ -325,6 +329,35 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     up({ rooms });
     void recalcRooms(rooms, new Set([roomId]));
   };
+  /** Αλλαγή σεναρίου: οι γραμμές των χώρων ξαναβγαίνουν αμέσως και ο τύπος ακολουθεί (με/χωρίς τοποθέτηση). */
+  const setScope = (scope: OfferScope) => {
+    const labor = scopeInclude(scope).labor;
+    // Ο τύπος δεν αλλάζει όσο υπάρχουν συνεργεία: θα έσπαγε τον έλεγχο «Μόνο προϊόν δεν έχει συνεργεία».
+    const kind: ContractKind = s.parties.length ? s.kind : labor ? (s.kind === 'PRODUCT' ? 'PRODUCT_INSTALL' : s.kind) : 'PRODUCT';
+    up({ offerScope: scope, kind });
+    void recalcRooms(s.rooms, null, { markupPct, mode: lineMode, scope });
+  };
+  /** Σύγκριση: σε τι βγαίνουν οι χώροι με καθένα από τα 4 σενάρια (μόνο υπολογισμός — τίποτα δεν αλλάζει). */
+  const scopeTotals = React.useMemo(() => {
+    // Μόνο οι χώροι με συνταγή αλλάζουν με το σενάριο. Όσοι έχουν σκέτο είδος μετρούν παντού το ίδιο,
+    // οπότε μπαίνουν από τις τρέχουσες γραμμές τους — έτσι δεν χρειάζονται οι τιμές ειδών εδώ.
+    const withRecipe = s.rooms.flatMap((r) => (r.material?.type === 'recipe' ? [{ room: r, material: r.material }] : []));
+    if (!recipes || !withRecipe.length) return null;
+    const recipeMap = new Map(recipes.map((x) => [x.id, x]));
+    const shown = s.lines.filter((l) => l.option !== 'B');
+    const fixed = s.rooms.reduce((t, r) => t + (r.material?.type === 'item' ? roomNet(shown, r.id) : 0), 0);
+    const noItems = new Map<number, FloorPlanItem>();
+    const out = {} as Record<OfferScope, number>;
+    for (const scope of OFFER_SCOPES) {
+      const net = withRecipe.reduce((t, { room, material }) => {
+        const { lines } = roomLines({ room, material, recipes: recipeMap, items: noItems, markupPct, mode: lineMode, scope });
+        return t + lines.reduce((x, l) => x + l.qty * l.unitPrice, 0);
+      }, fixed);
+      out[scope] = Math.round(net * 100) / 100;
+    }
+    return out;
+  }, [recipes, s.rooms, s.lines, markupPct, lineMode]);
+
   const choose = (group: string, o: OptionKey) => up((p) => ({ optionChoices: { ...p.optionChoices, [group]: o } }));
   /** Εναλλακτική (Β) μιας γραμμής: από τον κατάλογο (`pick`) ή αντίγραφο για να αλλαχτεί. */
   const addAlternative = async (u: string, pick: RegistryPick | null) => {
@@ -762,6 +795,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               </DropdownMenuContent>
             </DropdownMenu>
           ) : undefined}>
+          <ScopeSelector value={s.offerScope} onChange={setScope} readOnly={ro} totals={scopeTotals} recalcing={recalcing} />
           <RoomsSection
             owner={owner} ownerHint={owner ? null : 'Επιλέξτε πρώτα πελάτη — η κάτοψη αποθηκεύεται στον φάκελό του.'}
             projectLabel={s.title || s.customerName || 'Νέα προσφορά'}
@@ -784,8 +818,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               }] }));
               toast.success('Η σημείωση μπήκε στο χρονοδιάγραμμα ως εργασία — πατήστε «Αποθήκευση»');
             }}
-            onMarkup={(n) => { setMarkupPct(n); scheduleRecalc({ markupPct: n, mode: lineMode }); }}
-            onMode={(m) => { setLineMode(m); scheduleRecalc({ markupPct, mode: m }); }}
+            onMarkup={(n) => { setMarkupPct(n); scheduleRecalc({ markupPct: n, mode: lineMode, scope: s.offerScope }); }}
+            onMode={(m) => { setLineMode(m); scheduleRecalc({ markupPct, mode: m, scope: s.offerScope }); }}
             onUnlink={unlinkPlan} recalcing={recalcing}
           />
           {altFor && (() => {
@@ -1037,7 +1071,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           </div>
         </details>
 
-        {!ro && <RecipeLinesDialog open={fromRecipe} onOpenChange={setFromRecipe} onAdd={addFromRecipe} />}
+        {!ro && <RecipeLinesDialog open={fromRecipe} onOpenChange={setFromRecipe} onAdd={addFromRecipe} scope={s.offerScope} />}
 
         {/* Κινητό/tablet: σύνολο + αποθήκευση πάντα ορατά */}
         {!ro && (

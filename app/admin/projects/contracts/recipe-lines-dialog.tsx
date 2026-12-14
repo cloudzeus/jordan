@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { RECIPE_KIND_META, parseDecimal, recipeToOfferLines, type OfferLine, type OfferLineMode } from '@/lib/install-recipes-core';
+import { RECIPE_KIND_META, SCOPE_META, parseDecimal, recipeToOfferLines, type OfferLine, type OfferLineMode, type OfferScope } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { StockBadge, useStock } from './editor/stock';
 import { listRecipesAction } from '../../recipes/actions';
@@ -25,10 +25,12 @@ const MODES: { key: OfferLineMode; label: string; hint: string }[] = [
  * «Από συνταγή τοποθέτησης» στις γραμμές προσφοράς/σύμβασης: συνταγή + m² + περιθώριο →
  * γραμμές που μπαίνουν στη φόρμα (ΔΕΝ αποθηκεύονται μέχρι το «Αποθήκευση» της σύμβασης).
  */
-export function RecipeLinesDialog({ open, onOpenChange, onAdd }: {
+export function RecipeLinesDialog({ open, onOpenChange, onAdd, scope }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (lines: OfferLine[], recipeName: string) => void;
+  /** Το σενάριο της προσφοράς — οι γραμμές που μπαίνουν περιλαμβάνουν ό,τι κι αυτή. */
+  scope: OfferScope;
 }) {
   const [recipes, setRecipes] = React.useState<RecipeView[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -57,7 +59,7 @@ export function RecipeLinesDialog({ open, onOpenChange, onAdd }: {
   const sqmOk = Number.isFinite(sqmN) && sqmN > 0;
   const markupN = markup.trim() === '' ? 0 : parseDecimal(markup);
   const markupOk = Number.isFinite(markupN) && markupN >= 0 && markupN <= 1000;
-  const lines = recipe && sqmOk && markupOk ? recipeToOfferLines(recipe, sqmN, { markupPct: markupN, mode }) : [];
+  const lines = recipe && sqmOk && markupOk ? recipeToOfferLines(recipe, sqmN, { markupPct: markupN, mode, scope }) : [];
   const total = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   // Απόθεμα για τα υλικά της συνταγής στα συγκεκριμένα m² — «επαρκεί / λείπουν» πριν μπουν στη φόρμα.
   const stock = useStock(lines);
@@ -77,6 +79,7 @@ export function RecipeLinesDialog({ open, onOpenChange, onAdd }: {
             <DialogTitle className="text-(length:--fs-16)">Γραμμές από συνταγή τοποθέτησης</DialogTitle>
             <DialogDescription className="text-(length:--fs-12)">
               Οι γραμμές μπαίνουν στη φόρμα — ελέγξτε τες και πατήστε «Αποθήκευση». Οι τιμές της συνταγής είναι κόστος· το περιθώριο τις προσαυξάνει για τον πελάτη.
+              {' '}Σενάριο προσφοράς: <strong className="font-medium">{SCOPE_META[scope].label}</strong> — {SCOPE_META[scope].hint.toLowerCase()}.
             </DialogDescription>
           </DialogHeader>
 

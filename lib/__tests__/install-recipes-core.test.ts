@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineCostPerSqm, lineQtyWithWaste, parseDecimal, recipeCost, recipeForArea, recipeToOfferLines, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
+import { includedCost, lineCostPerSqm, lineQtyWithWaste, parseDecimal, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
 
 const recipe = {
   mtrlName: 'Πλακάκι 60x60',
@@ -71,6 +71,71 @@ describe('συνταγή → γραμμές προσφοράς', () => {
 
   it('χωρίς τετραγωνικά → καμία γραμμή', () => {
     expect(recipeToOfferLines(r, 0, { markupPct: 0, mode: 'detailed' })).toEqual([]);
+  });
+
+  // Τα 4 σενάρια: η ίδια συνταγή δίνει άλλες γραμμές ανάλογα με το τι πουλάμε.
+  it('σενάριο 1 — μόνο το κύριο υλικό', () => {
+    const l = recipeToOfferLines(r, 100, { markupPct: 0, mode: 'detailed', scope: 'MATERIAL' });
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ kind: 'MATERIAL', mtrl: 10, qty: 110, unitPrice: 20 });
+  });
+
+  it('σενάριο 2 — υλικά και υλικά εγκατάστασης, χωρίς εργασία', () => {
+    const l = recipeToOfferLines(r, 100, { markupPct: 0, mode: 'detailed', scope: 'MATERIAL_PLUS' });
+    expect(l.map((x) => x.kind)).toEqual(['MATERIAL', 'MATERIAL']);
+    expect(l.some((x) => x.kind === 'SERVICE')).toBe(false);
+  });
+
+  it('σενάριο 4 — υλικά και εργασία, χωρίς τα βοηθητικά', () => {
+    const l = recipeToOfferLines(r, 100, { markupPct: 0, mode: 'detailed', scope: 'NO_ACCESSORIES' });
+    expect(l).toHaveLength(2);
+    expect(l[0]).toMatchObject({ mtrl: 10 });
+    expect(l[1]).toMatchObject({ kind: 'SERVICE', qty: 100, unitPrice: 12 });
+  });
+
+  it('μία γραμμή ανά m²: η τιμή και το κείμενο ακολουθούν το σενάριο', () => {
+    const [full] = recipeToOfferLines(r, 50, { markupPct: 0, mode: 'bundled', scope: 'FULL' });
+    const [mat] = recipeToOfferLines(r, 50, { markupPct: 0, mode: 'bundled', scope: 'MATERIAL' });
+    expect(full).toMatchObject({ kind: 'SERVICE', unitPrice: 36.1 });
+    // Χωρίς εργασία: προμήθεια υλικού (22 €/m²), όχι υπηρεσία — αλλιώς η προσφορά θα γινόταν «με τοποθέτηση».
+    expect(mat).toMatchObject({ kind: 'MATERIAL', unitPrice: 22, notes: 'Περιλαμβάνει: Πλακάκι 60x60' });
+    expect(mat.name).toMatch(/^Προμήθεια υλικών/);
+  });
+
+  it('το σενάριο ακολουθεί και τα στάδια σύνθετης συνταγής', () => {
+    const composite = { ...r, name: 'Μπάνιο', components: [r, r] };
+    const l = recipeToOfferLines(composite, 100, { markupPct: 0, mode: 'detailed', scope: 'MATERIAL' });
+    expect(l).toHaveLength(2);
+    expect(l.every((x) => x.kind === 'MATERIAL')).toBe(true);
+  });
+});
+
+describe('σενάρια προσφοράς', () => {
+  it('διακόπτες ανά σενάριο', () => {
+    expect(scopeInclude('MATERIAL')).toEqual({ material: true, accessories: false, labor: false });
+    expect(scopeInclude('NO_ACCESSORIES')).toEqual({ material: true, accessories: false, labor: true });
+    // Άγνωστη τιμή (παλιά εγγραφή): πλήρες — δεν κρύβεται τίποτα σιωπηλά.
+    expect(scopeInclude(null)).toEqual({ material: true, accessories: true, labor: true });
+    expect(scopeInclude('ΧΧΧ')).toEqual(scopeInclude('FULL'));
+  });
+
+  it('διακόπτες → σενάριο', () => {
+    expect(scopeOf({ material: true, accessories: true, labor: true })).toBe('FULL');
+    expect(scopeOf({ material: true, accessories: false, labor: true })).toBe('NO_ACCESSORIES');
+    expect(scopeOf({ material: false, accessories: false, labor: false })).toBeNull();
+  });
+
+  it('τι δεν περιλαμβάνεται, για το έγγραφο του πελάτη', () => {
+    expect(scopeExcluded('FULL')).toEqual([]);
+    expect(scopeExcluded('MATERIAL')).toHaveLength(2);
+    expect(scopeExcluded('NO_ACCESSORIES')).toEqual(['τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια)']);
+  });
+
+  it('κόστος/m² μόνο των μερών που πουλάμε', () => {
+    const c = recipeCost(recipe);
+    expect(includedCost(c, scopeInclude('FULL'))).toBeCloseTo(37.1);
+    expect(includedCost(c, scopeInclude('MATERIAL'))).toBeCloseTo(22);
+    expect(includedCost(c, scopeInclude('NO_ACCESSORIES'))).toBeCloseTo(34);
   });
 });
 

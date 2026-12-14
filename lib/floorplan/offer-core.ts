@@ -3,7 +3,7 @@
 // φύρα + εργασία, τιμές κόστους + περιθώριο) είτε σκέτο είδος (τιμή λιανικής × m², χωρίς περιθώριο).
 // Οι γραμμές μένουν ανά χώρο, με σημείωση «Χώρος: … · m²», ώστε ο πελάτης να βλέπει τι αφορά κάθε μία.
 // Χώρος με «πλακάκι και στους τοίχους»: το ίδιο υλικό και για τα καθαρά m² τοίχων, σε δικές τους γραμμές.
-import { recipeToOfferLines, type OfferLine, type OfferLineMode, type RecipeForOffer } from '@/lib/install-recipes-core';
+import { recipeToOfferLines, type OfferLine, type OfferLineMode, type OfferScope, type RecipeForOffer } from '@/lib/install-recipes-core';
 
 export type FloorPlanMaterial = { type: 'recipe'; recipeId: string } | { type: 'item'; mtrl: number };
 export type FloorPlanRoom = {
@@ -26,6 +26,8 @@ export function floorPlanOffer(o: {
   items: Map<number, FloorPlanItem>;
   markupPct: number;
   mode: OfferLineMode;
+  /** Τι περιλαμβάνει η προσφορά (σενάριο 1–4) — κόβει βοηθητικά υλικά ή/και εργασία από τις συνταγές. */
+  scope?: OfferScope;
   /** Και οι τοίχοι των χώρων που έχουν πλακάκι στους τοίχους (προεπιλογή: ναι). */
   includeWalls?: boolean;
 }): { lines: OfferLine[]; kind: 'PRODUCT' | 'PRODUCT_INSTALL'; missing: string[] } {
@@ -44,7 +46,7 @@ export function floorPlanOffer(o: {
       const r = o.recipes.get(room.material.recipeId);
       if (!r) { missing.push(room.name); continue; }
       for (const [m2, note] of parts) {
-        for (const l of recipeToOfferLines(r, m2, { markupPct: o.markupPct, mode: o.mode })) {
+        for (const l of recipeToOfferLines(r, m2, { markupPct: o.markupPct, mode: o.mode, scope: o.scope })) {
           lines.push({ ...l, notes: l.notes ? `${note} — ${l.notes}` : note });
         }
       }

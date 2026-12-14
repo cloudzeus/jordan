@@ -10,6 +10,39 @@ export const RECIPE_KIND_META: Record<RecipeKind, { label: string; plural: strin
   CEMENT_MORTAR: { label: 'Τσιμεντοκονία', plural: 'Τσιμεντοκονίες', color: '#4B5563' },
 };
 
+// ── Τι περιλαμβάνει η προσφορά (4 σενάρια) ────────────────────────────────────────────────────
+// Η ίδια συνταγή δίνει διαφορετικές γραμμές ανάλογα με το τι πουλάμε: μόνο το κύριο υλικό, μαζί με
+// τα υλικά εγκατάστασης, με ή χωρίς την εργασία. Τα σενάρια είναι προκαθορισμένοι συνδυασμοί των
+// τριών διακοπτών — ο τύπος της σύμβασης (PRODUCT / PRODUCT_INSTALL) προκύπτει από αυτούς.
+export const OFFER_SCOPES = ['MATERIAL', 'MATERIAL_PLUS', 'FULL', 'NO_ACCESSORIES'] as const;
+export type OfferScope = (typeof OFFER_SCOPES)[number];
+export type ScopeInclude = { material: boolean; accessories: boolean; labor: boolean };
+
+export const SCOPE_META: Record<OfferScope, { n: 1 | 2 | 3 | 4; label: string; hint: string; include: ScopeInclude }> = {
+  MATERIAL: { n: 1, label: 'Μόνο υλικά', hint: 'Πέτρα, τσιμεντοκονία, πλακάκια — τίποτε άλλο', include: { material: true, accessories: false, labor: false } },
+  MATERIAL_PLUS: { n: 2, label: 'Υλικά + υλικά εγκατάστασης', hint: 'Μαζί με κόλλες, αρμόστοκους και αστάρια της συνταγής, χωρίς εργασία', include: { material: true, accessories: true, labor: false } },
+  FULL: { n: 3, label: 'Πλήρες', hint: 'Υλικά, υλικά εγκατάστασης και τοποθέτηση', include: { material: true, accessories: true, labor: true } },
+  NO_ACCESSORIES: { n: 4, label: 'Χωρίς υλικά εγκατάστασης', hint: 'Υλικά και τοποθέτηση — τα βοηθητικά τα προμηθεύεται ο πελάτης', include: { material: true, accessories: false, labor: true } },
+};
+
+export const isOfferScope = (v: unknown): v is OfferScope => typeof v === 'string' && (OFFER_SCOPES as readonly string[]).includes(v);
+/** Οι τρεις διακόπτες του σεναρίου· άγνωστη τιμή → πλήρες (η ασφαλής προεπιλογή: τίποτα δεν κρύβεται). */
+export const scopeInclude = (scope: string | null | undefined): ScopeInclude => (isOfferScope(scope) ? SCOPE_META[scope] : SCOPE_META.FULL).include;
+/** Το σενάριο που αντιστοιχεί σε τρεις διακόπτες (για τον επιλογέα), αν υπάρχει. */
+export const scopeOf = (inc: ScopeInclude): OfferScope | null =>
+  OFFER_SCOPES.find((k) => {
+    const i = SCOPE_META[k].include;
+    return i.material === inc.material && i.accessories === inc.accessories && i.labor === inc.labor;
+  }) ?? null;
+/** Τι ΔΕΝ περιλαμβάνεται — μπαίνει αυτούσιο στο έγγραφο του πελάτη. */
+export function scopeExcluded(scope: string | null | undefined): string[] {
+  const inc = scopeInclude(scope);
+  return [
+    inc.accessories ? null : 'τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια)',
+    inc.labor ? null : 'η εργασία τοποθέτησης',
+  ].filter((x): x is string => x !== null);
+}
+
 export type RecipeLineCalcInput = { qtyPerSqm: number; wastePct: number; unitPrice: number };
 export type RecipeCalcInput = {
   materialPrice: number;
@@ -48,6 +81,10 @@ export function recipeCost(r: RecipeCalcInput): RecipeCost {
   const labor = round(r.laborCostPerSqm);
   return { material, accessories, labor, total: round(material + accessories + labor) };
 }
+
+/** Κόστος/m² μόνο των μερών που περιλαμβάνει το σενάριο. */
+export const includedCost = (c: RecipeCost, inc: ScopeInclude) =>
+  round((inc.material ? c.material : 0) + (inc.accessories ? c.accessories : 0) + (inc.labor ? c.labor : 0));
 
 /** Κόστος σύνθετης συνταγής = άθροισμα των σταδίων (υποσυνταγών), κατά κατηγορία. */
 export function sumRecipeCosts(parts: RecipeCost[]): RecipeCost {
@@ -112,8 +149,9 @@ export type OfferLine = {
  * προσαυξάνονται με το περιθώριο (%) για τον πελάτη.
  *  • detailed: κύριο υλικό (m² με φύρα), κάθε βοηθητικό υλικό, εργασία (m²) ως υπηρεσία.
  *  • bundled:  μία γραμμή «Προμήθεια & τοποθέτηση» σε m² με το συνολικό κόστος/m².
+ * Το `scope` (σενάριο) κόβει ό,τι δεν πουλάμε: βοηθητικά υλικά ή/και εργασία.
  */
-export function recipeToOfferLines(r: RecipeForOffer, sqm: number, opts: { markupPct: number; mode: OfferLineMode }): OfferLine[] {
+export function recipeToOfferLines(r: RecipeForOffer, sqm: number, opts: { markupPct: number; mode: OfferLineMode; scope?: OfferScope }): OfferLine[] {
   if (!(Number.isFinite(sqm) && sqm > 0)) return [];
   // Σύνθετη: κάθε στάδιο (υποσυνταγή) ξεδιπλώνεται με τη σειρά του, στα ίδια m². Το bundled δίνει
   // μία γραμμή «Προμήθεια & τοποθέτηση» ανά στάδιο — ο πελάτης βλέπει τα στάδια, όχι εσωτερικά ονόματα.
@@ -121,28 +159,35 @@ export function recipeToOfferLines(r: RecipeForOffer, sqm: number, opts: { marku
   const k = wasteFactor(Number.isFinite(opts.markupPct) && opts.markupPct > 0 ? opts.markupPct : 0);
   const price = (p: number) => round(p * k, 2);
   const area = round(sqm, 3);
+  const inc = scopeInclude(opts.scope);
 
   if (opts.mode === 'bundled') {
-    const perSqm = recipeCost(r).total;
+    const perSqm = includedCost(recipeCost(r), inc);
     if (perSqm <= 0) return [];
     // Η σημείωση τυπώνεται στο έγγραφο του πελάτη: τι περιλαμβάνει η τιμή/m² (χωρίς εσωτερικά ονόματα συνταγών).
-    const parts = [r.mtrl || r.materialPrice > 0 ? r.mtrlName || RECIPE_KIND_META[r.kind].label.toLowerCase() : null, ...r.lines.map((l) => l.name), r.laborCostPerSqm > 0 ? 'εργασία τοποθέτησης' : null];
+    const parts = [
+      inc.material && (r.mtrl || r.materialPrice > 0) ? r.mtrlName || RECIPE_KIND_META[r.kind].label.toLowerCase() : null,
+      ...(inc.accessories ? r.lines.map((l) => l.name) : []),
+      inc.labor && r.laborCostPerSqm > 0 ? 'εργασία τοποθέτησης' : null,
+    ];
     const notes = `Περιλαμβάνει: ${parts.filter(Boolean).join(', ')}`;
-    return [{ kind: 'SERVICE', mtrl: null, code: null, name: `Προμήθεια & τοποθέτηση — ${r.mtrlName || r.name}`, unit: 'm²', qty: area, unitPrice: price(perSqm), notes }];
+    // Χωρίς εργασία η γραμμή είναι προμήθεια υλικού, όχι υπηρεσία — αλλιώς η προσφορά θα γινόταν «με τοποθέτηση».
+    const name = inc.labor ? `Προμήθεια & τοποθέτηση — ${r.mtrlName || r.name}` : `Προμήθεια υλικών — ${r.mtrlName || r.name}`;
+    return [{ kind: inc.labor ? 'SERVICE' : 'MATERIAL', mtrl: null, code: null, name, unit: 'm²', qty: area, unitPrice: price(perSqm), notes }];
   }
 
   const calc = recipeForArea(r, sqm);
   const out: OfferLine[] = [];
-  if (r.mtrl || r.materialPrice > 0) {
+  if (inc.material && (r.mtrl || r.materialPrice > 0)) {
     out.push({
       kind: 'MATERIAL', mtrl: r.mtrl, code: r.mtrlCode, name: r.mtrlName || `${RECIPE_KIND_META[r.kind].label} (κύριο υλικό)`,
       unit: 'm²', qty: calc.rows[0].qty, unitPrice: price(r.materialPrice), notes: null,
     });
   }
-  r.lines.forEach((l, i) => {
+  if (inc.accessories) r.lines.forEach((l, i) => {
     out.push({ kind: 'MATERIAL', mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit, qty: calc.rows[i + 1].qty, unitPrice: price(l.unitPrice), notes: null });
   });
-  if (r.laborCostPerSqm > 0) {
+  if (inc.labor && r.laborCostPerSqm > 0) {
     out.push({
       kind: 'SERVICE', mtrl: r.labor?.mtrl ?? null, code: r.labor?.code ?? null, name: r.labor?.name || `Εργασία τοποθέτησης — ${r.mtrlName || RECIPE_KIND_META[r.kind].label.toLowerCase()}`,
       unit: 'm²', qty: area, unitPrice: price(r.laborCostPerSqm), notes: null,

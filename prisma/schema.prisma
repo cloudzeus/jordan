@@ -3770,6 +3770,9 @@ model Contract {
   endDate       DateTime? @db.Date
   validUntil    DateTime? @db.Date // ισχύς προσφοράς
   vatRate       Float     @default(24)
+  /// Τι περιλαμβάνει η προσφορά (σενάρια 1–4, lib/install-recipes-core.ts → OFFER_SCOPES):
+  /// MATERIAL · MATERIAL_PLUS · FULL · NO_ACCESSORIES. Κόβει βοηθητικά υλικά ή/και εργασία από τις συνταγές.
+  offerScope    String    @default("FULL")
   terms         String? // ειδικοί όροι που θέλει ο χρήστης να μπουν στη σύμβαση
   /// Ευανάγνωστη περιγραφή του έργου για τον πελάτη (AI από περίληψη + χώρους + γραμμές, διορθώσιμη)
   customerText  String?

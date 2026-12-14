@@ -2,6 +2,7 @@
 // προς το AI και η ανάγνωση της απάντησής του. Χωρίς βάση/δίκτυο — δοκιμάζεται με vitest.
 import { z } from 'zod';
 import { roomMaterial } from '@/lib/floorplan/saved';
+import { OFFER_SCOPES } from '@/lib/install-recipes-core';
 
 export const CONTRACT_KINDS = ['PRODUCT', 'PRODUCT_INSTALL', 'SUBCONTRACT'] as const;
 export type ContractKind = (typeof CONTRACT_KINDS)[number];
@@ -168,6 +169,8 @@ export const contractInput = z.object({
   endDate: dateStr,
   validUntil: dateStr,
   vatRate: num(0, 100).default(24),
+  /** Τι περιλαμβάνει η προσφορά (σενάρια 1–4) — κόβει βοηθητικά υλικά ή/και εργασία από τις συνταγές. */
+  offerScope: z.enum(OFFER_SCOPES).default('FULL'),
   terms: optStr(20_000),
   /** Περιγραφή του έργου για τον πελάτη (AI, διορθώσιμη) — μπαίνει στην προσφορά. */
   customerText: optStr(20_000),
@@ -268,6 +271,8 @@ export type PromptInput = {
   customerText?: string | null;
   /** Ειδικές οδηγίες από τις σημειώσεις (όσες βλέπει ο παραλήπτης του εγγράφου). */
   instructions?: string[];
+  /** Τι ΔΕΝ περιλαμβάνει η προσφορά (από το σενάριο) — μπαίνει ρητά στο έγγραφο του πελάτη. */
+  excluded?: string[];
   guides: PromptGuide[];
 };
 
@@ -326,6 +331,8 @@ export function buildPrompt(p: PromptInput): { system: string; user: string } {
     ms || '—',
     p.terms ? `\nΕιδικοί όροι που ΠΡΕΠΕΙ να ενσωματωθούν:\n${p.terms}` : '',
     p.instructions?.length ? `\nΕιδικές οδηγίες (σημειώσεις του έργου) που ΠΡΕΠΕΙ να τηρηθούν${party ? ' — βάλ’ τες και στις οδηγίες εγκατάστασης' : ''}:\n${p.instructions.map((x) => `- ${x}`).join('\n')}` : '',
+    // Το σενάριο της προσφοράς: ό,τι δεν πουλάμε πρέπει να λέγεται ρητά, αλλιώς ο πελάτης το θεωρεί δεδομένο.
+    p.excluded?.length ? `\nΔΕΝ περιλαμβάνονται στο τίμημα — γράψ’ το ΡΗΤΑ σε δικό του άρθρο «Τι δεν περιλαμβάνεται»:\n${p.excluded.map((x) => `- ${x}`).join('\n')}` : '',
     install && guides ? `\nΟδηγοί εγκατάστασης ειδών (πρωτογενής πηγή):\n${guides}` : '',
   ].filter((x) => x !== '').join('\n');
   return { system, user };
