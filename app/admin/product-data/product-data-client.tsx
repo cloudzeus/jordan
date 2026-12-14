@@ -163,7 +163,7 @@ function RegistryTable({ tab, table, rows, canManage, readOnlyWhy }: {
           <span>
             <strong className="font-semibold">{orphans.length === 1 ? 'Μία εγγραφή λείπει' : `${orphans.length} εγγραφές λείπουν`} από το SoftOne</strong>, ενώ{' '}
             <strong className="font-semibold tabular-nums">{orphans.reduce((n, r) => n + (r.itemCount ?? 0), 0)}</strong> είδη δείχνουν ακόμη σε αυτές
-            ({orphans.map((r) => `${r.code} ${r.name}`).join(', ')}). Η διόρθωση γίνεται μέσα από το SoftOne — δείτε τη βοήθεια της σελίδας.
+            ({orphans.map((r) => `${r.name} (κωδ. ${r.code}) — ${r.itemCount ?? 0} ${r.itemCount === 1 ? 'είδος' : 'είδη'}`).join(' · ')}). Η διόρθωση γίνεται μέσα από το SoftOne — δείτε τη βοήθεια της σελίδας.
           </span>
         </p>
       )}
