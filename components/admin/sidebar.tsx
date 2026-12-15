@@ -94,7 +94,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/doc-series', label: 'Σειρές παραστατικών', icon: FiList, permissions: ['metadata.read'] },
       { href: '/admin/reference-data', label: 'Μητρώα αναφοράς', icon: FiLayers, permissions: ['metadata.read'] },
       { href: '/admin/business-types', label: 'Νομικές Μορφές', icon: FiBriefcase, permissions: ['metadata.read'] },
-      { href: '/admin/media', label: 'Media', icon: FiImage },
+      { href: '/admin/media', label: 'Media', icon: FiImage, permissions: ['media.read'] },
       { href: '/admin/expenses/new', label: 'Νέα δαπάνη', icon: FiFilePlus, permissions: ['ocr.create'] },
       { href: '/admin/ocr', label: 'OCR / Έγγραφα', icon: FiCpu, permissions: ['ocr.read'], exact: true },
       { href: '/admin/ocr/batches', label: 'Φάκελοι OCR', icon: FiFolder, permissions: ['ocr.read'] },
@@ -124,7 +124,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/backups', label: 'Backups', icon: FiDatabase, permissions: ['system.backups'] },
       { href: '/admin/settings', label: 'Ρυθμίσεις', icon: FiSettings, permissions: ['system.settings'] },
       { href: '/admin/ai-usage', label: 'AI Usage', icon: FiCpu, requireRoleKey: 'SUPER_ADMIN' },
-      { href: '/admin/docs', label: 'API Docs', icon: FiFileText },
+      { href: '/admin/docs', label: 'API Docs', icon: FiFileText, requireRoleKey: 'SUPER_ADMIN' },
     ],
   },
   {
