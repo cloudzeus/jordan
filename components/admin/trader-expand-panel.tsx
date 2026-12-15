@@ -128,7 +128,51 @@ function DetailsTab({ t, canManage, onAction }: { t: TraderRecord; canManage: bo
 
 /* ───────────────────────── Καρτέλα ───────────────────────── */
 
-type LedgerFilter = 'all' | 'invoice' | 'payment' | 'credit';
+type LedgerFilter = 'all' | 'open' | 'invoice' | 'payment' | 'credit';
+
+const AGE_TONE = ['#047857', '#B45309', '#C2410C', '#BE123C'];
+
+/**
+ * Τι μένει ανεξόφλητο και πόσο παλιό είναι — ο λόγος που κάποιος ανοίγει την καρτέλα.
+ * Δείχνεται ΜΟΝΟ όταν η ανασύνθεση συμφωνεί με τα σύνολα του SoftOne: αλλιώς ο συμψηφισμός
+ * τρέχει πάνω σε ελλιπείς κινήσεις και θα έβγαζε νούμερα που αντιφάσκουν με το υπόλοιπο δίπλα του.
+ */
+function AgingStrip({ a, customer }: { a: TraderActivity['aging']; customer: boolean }) {
+  if (a.open <= 0 && a.unapplied <= 0) return null;
+  const tone = a.overdue > 0 ? '#BE123C' : '#047857';
+  return (
+    <div className="rounded-md border border-border bg-background">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 px-3 py-1.5 text-(length:--fs-11)">
+        <FiClock className="size-3.5 shrink-0" style={{ color: tone }} aria-hidden />
+        <span className="font-semibold text-foreground">Ανεξόφλητα {eur.format(a.open)}</span>
+        {a.overdue > 0 ? (
+          <span className="font-medium" style={{ color: '#BE123C' }}>
+            — από αυτά {eur.format(a.overdue)} πάνω από 30 ημέρες{a.oldestDays != null ? ` · παλαιότερο ${a.oldestDays} ημερών` : ''}
+          </span>
+        ) : (
+          <span className="font-medium" style={{ color: '#047857' }}>— όλα εντός 30 ημερών</span>
+        )}
+        {a.unapplied > 0 && (
+          <span className="rounded-full px-2 py-0.5 font-medium" style={{ color: '#0369A1', backgroundColor: soft('#0369A1', 12) }}>
+            {customer ? 'Προκαταβολή' : 'Προκαταβολή σε προμηθευτή'} {eur.format(a.unapplied)}
+          </span>
+        )}
+        <span className="ml-auto text-(length:--fs-10) text-muted-foreground">Ηλικία από την ημερομηνία του παραστατικού</span>
+      </div>
+      <div className="grid grid-cols-2 divide-x divide-y divide-border/60 sm:grid-cols-4 sm:divide-y-0">
+        {a.buckets.map((b, i) => (
+          <div key={b.label} className="px-3 py-1.5" style={{ boxShadow: b.amount > 0 ? `inset 0 -2px 0 ${AGE_TONE[i]}` : undefined }}>
+            <p className="text-(length:--fs-10) font-medium text-muted-foreground">{b.label}</p>
+            <p className="text-(length:--fs-13) font-semibold tabular-nums" style={{ color: b.amount > 0 ? AGE_TONE[i] : undefined }}>
+              {b.amount > 0 ? eur.format(b.amount) : '—'}
+              {b.docs > 0 && <span className="ml-1 text-(length:--fs-10) font-normal text-muted-foreground">({b.docs})</span>}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function LedgerTab({ data, trdr }: { data: TraderActivity; trdr: number }) {
   const [f, setF] = React.useState<LedgerFilter>('all');
@@ -140,9 +184,11 @@ function LedgerTab({ data, trdr }: { data: TraderActivity; trdr: number }) {
       : (bal < 0 ? 'Του οφείλουμε' : 'Χρεωστικό υπόλοιπο (προκαταβολή)');
   const owed = customer ? bal > 0 : bal < 0;
   const balTone = bal === 0 ? '#047857' : owed ? '#B45309' : '#0369A1';
-  const rows = data.ledger.filter((d) => f === 'all' || (f === 'payment' ? d.kind === 'payment' : d.kind === f));
+  const rows = data.ledger.filter((d) => f === 'all'
+    || (f === 'open' ? d.open > 0 : f === 'payment' ? d.kind === 'payment' : d.kind === f));
   const counts = {
     all: data.ledger.length,
+    open: data.softone.matches ? data.ledger.filter((d) => d.open > 0).length : 0,
     invoice: data.ledger.filter((d) => d.kind === 'invoice').length,
     payment: data.ledger.filter((d) => d.kind === 'payment').length,
     credit: data.ledger.filter((d) => d.kind === 'credit').length,
@@ -180,6 +226,8 @@ function LedgerTab({ data, trdr }: { data: TraderActivity; trdr: number }) {
         </div>
       </div>
 
+      {data.softone.matches && <AgingStrip a={data.aging} customer={customer} />}
+
       <div className="flex flex-wrap items-center gap-2 text-(length:--fs-11)">
         {customer && (
           <Link href={`/admin/emails?tab=statement&trdr=${trdr}`} className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-border bg-background px-2.5 font-medium text-foreground hover:bg-muted">
@@ -204,6 +252,7 @@ function LedgerTab({ data, trdr }: { data: TraderActivity; trdr: number }) {
 
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Φίλτρο κινήσεων">
         {chip('all', 'Όλες', '#475569')}
+        {counts.open > 0 && chip('open', 'Ανεξόφλητα', '#BE123C')}
         {chip('invoice', 'Τιμολόγια', DOC_TONE.invoice)}
         {chip('payment', customer ? 'Εισπράξεις' : 'Πληρωμές', DOC_TONE.payment)}
         {counts.credit > 0 && chip('credit', 'Πιστωτικά', DOC_TONE.credit)}
@@ -231,6 +280,11 @@ function LedgerTab({ data, trdr }: { data: TraderActivity; trdr: number }) {
                     <span className="font-mono font-medium text-foreground">{d.fincode}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-1">
                       <KindChip d={d} />
+                      {d.open > 0 && data.softone.matches && (
+                        <span className="rounded-sm px-1 text-(length:--fs-10) font-semibold" style={{ color: '#BE123C', backgroundColor: soft('#BE123C', 12) }}>
+                          Ανεξόφλητο {eur.format(d.open)}
+                        </span>
+                      )}
                       <span className="text-(length:--fs-10) text-muted-foreground">{d.seriesName ?? d.family}{d.viaRemittance ? ' · μέσω τράπεζας' : ''}</span>
                     </span>
                   </td>

@@ -436,8 +436,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
             balanceMeaning: a.side === 'customer' ? (a.softone.balance > 0 ? 'μας χρωστά' : a.softone.balance < 0 ? 'πιστωτικό υπόλοιπο' : 'εξοφλημένος') : (a.softone.balance < 0 ? 'του χρωστάμε' : a.softone.balance > 0 ? 'χρεωστικό υπόλοιπο' : 'εξοφλημένος'),
             reconciliationOk: a.softone.matches,
             byYear: a.byYear,
+            aging: { open: a.aging.open, overdue30: a.aging.overdue, oldestDays: a.aging.oldestDays, prepayment: a.aging.unapplied, buckets: a.aging.buckets },
             lastPayment: a.lastPayment,
-            recent: a.ledger.slice(0, 12).map((d) => ({ fincode: d.fincode, date: iso(d.date), kind: d.kindLabel, amount: d.amount, side: d.side === 'D' ? 'χρέωση' : 'πίστωση', balanceAfter: d.balance, project: d.project })),
+            recent: a.ledger.slice(0, 12).map((d) => ({ fincode: d.fincode, date: iso(d.date), kind: d.kindLabel, amount: d.amount, side: d.side === 'D' ? 'χρέωση' : 'πίστωση', open: d.open, balanceAfter: d.balance, project: d.project })),
             openOrders: a.orders.slice(0, 8).map((d) => ({ fincode: d.fincode, date: iso(d.date), amount: d.amount })),
             quotes: a.quotes.slice(0, 5).map((d) => ({ fincode: d.fincode, date: iso(d.date), amount: d.amount })),
           };

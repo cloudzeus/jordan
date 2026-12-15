@@ -40,9 +40,24 @@ export type TraderDoc = {
   side: LedgerSide;
   /** Υπόλοιπο μετά την κίνηση (μόνο για κινήσεις καρτέλας). */
   balance: number | null;
+  /** Ανεξόφλητο ποσό της χρέωσης μετά τον συμψηφισμό FIFO (0 στις εξοφλήσεις). */
+  open: number;
   project: string | null;
   prjc: number | null;
   viaRemittance: boolean;
+};
+
+export type AgingBucket = { label: string; from: number; to: number | null; amount: number; docs: number };
+
+export type TraderAging = {
+  buckets: AgingBucket[];
+  /** Σύνολο ανεξόφλητων χρεώσεων — ισούται με το υπόλοιπο όταν δεν υπάρχει προκαταβολή. */
+  open: number;
+  /** Όσα έχουν περάσει τις 30 ημέρες. */
+  overdue: number;
+  oldestDays: number | null;
+  /** Εισπράξεις/πιστωτικά που δεν βρήκαν χρέωση να καλύψουν (προκαταβολή). */
+  unapplied: number;
 };
 
 export type TraderProject = {
@@ -59,6 +74,7 @@ export type TraderActivity = {
   /** Τα επίσημα σύνολα του SoftOne (TRDBALSHEET) και αν συμφωνεί η ανασύνθεση. */
   softone: { debit: number; credit: number; balance: number; matches: boolean; diff: number };
   byYear: { year: number; debit: number; credit: number }[];
+  aging: TraderAging;
   projects: TraderProject[];
   lastPayment: { date: string | null; amount: number; fincode: string } | null;
   fetchedAt: string;
@@ -77,6 +93,54 @@ export function ledgerEffect(sosource: number, name: string, kind: PurchaseKind 
   if (/πιστωτικ/.test(n)) return 'settle';
   if (/τιμολ|αποδειξ|δαπαν|απυ|εγγραφ/.test(n)) return 'charge';
   return null;
+}
+
+const BUCKETS: [string, number, number | null][] = [
+  ['Έως 30 ημ.', 0, 30],
+  ['31–60 ημ.', 31, 60],
+  ['61–90 ημ.', 61, 90],
+  ['Άνω των 90 ημ.', 91, null],
+];
+
+const DAY = 86_400_000;
+
+/**
+ * Ενηλικίωση υπολοίπου με FIFO: κάθε εξόφληση σβήνει τις παλαιότερες χρεώσεις. Γράφει το
+ * ανεξόφλητο ποσό στο `open` κάθε χρέωσης (οι κινήσεις δίνονται χρονολογικά, παλαιότερη πρώτη).
+ *
+ * shortcut: η ηλικία μετριέται από την ημερομηνία του παραστατικού, όχι από τη λήξη του — το
+ * SoftOne δεν αντιστοιχίζει εισπράξεις σε τιμολόγια εδώ (το FINPAYTERMS.OPNTAMNT μένει ίσο με
+ * την αρχική αξία και στους εξοφλημένους). Αν αρχίσει να ενημερώνεται, πάρε λήξεις και ανοιχτά
+ * ποσά από εκεί. Κίνηση χωρίς ημερομηνία μετριέται ως τρέχουσα, για να μη βγαίνει ψευδής συναγερμός.
+ */
+export function ageLedger(ledger: TraderDoc[], chargeSide: LedgerSide, today = new Date()): TraderAging {
+  const open: { d: TraderDoc; left: number }[] = [];
+  let credit = 0;
+  for (const d of ledger) {
+    d.open = 0;
+    if (d.side === chargeSide) open.push({ d, left: d.amount });
+    else credit += d.amount;
+    while (credit > 0.005 && open.length) {
+      const first = open[0];
+      const used = Math.min(first.left, credit);
+      first.left -= used;
+      credit -= used;
+      if (first.left <= 0.005) open.shift();
+    }
+  }
+  const ageOf = (d: TraderDoc) => (d.date ? Math.max(0, Math.floor((today.getTime() - new Date(d.date).getTime()) / DAY)) : 0);
+  const buckets = BUCKETS.map(([label, from, to]) => {
+    const hits = open.filter(({ d }) => { const a = ageOf(d); return a >= from && (to == null || a <= to); });
+    return { label, from, to, amount: round2(hits.reduce((s, h) => s + h.left, 0)), docs: hits.length };
+  });
+  for (const o of open) o.d.open = round2(o.left);
+  return {
+    buckets,
+    open: round2(open.reduce((s, o) => s + o.left, 0)),
+    overdue: round2(buckets.filter((b) => b.from >= 31).reduce((s, b) => s + b.amount, 0)),
+    oldestDays: open.length ? Math.max(...open.map(({ d }) => ageOf(d))) : null,
+    unapplied: round2(credit),
+  };
 }
 
 export async function traderActivity(trdr: number): Promise<TraderActivity> {
@@ -143,7 +207,7 @@ export async function traderActivity(trdr: number): Promise<TraderActivity> {
       findoc: Number(h.FINDOC), fincode: h.FINCODE || `#${h.FINDOC}`, date: date ? date.toISOString() : null,
       sosource, family: sosourceLabel(sosource), series: h.SERIES, seriesName: name || null,
       kind, kindLabel: tk ? PURCHASE_KIND_LABEL[tk] : kind === 'payment' ? (side === 'customer' ? 'Είσπραξη' : 'Πληρωμή') : sosourceLabel(sosource),
-      amount, side: sideOf, balance: null,
+      amount, side: sideOf, balance: null, open: 0,
       project: p ? `${p.code} · ${p.name}` : prjc ? `Έργο #${prjc}` : null, prjc, viaRemittance: via,
     };
   });
@@ -155,6 +219,7 @@ export async function traderActivity(trdr: number): Promise<TraderActivity> {
     run += d.side === 'D' ? d.amount : -d.amount;
     d.balance = round2(run);
   }
+  const aging = ageLedger(ledger, side === 'customer' ? 'D' : 'C');
   const debit = round2(ledger.filter((d) => d.side === 'D').reduce((s, d) => s + d.amount, 0));
   const credit = round2(ledger.filter((d) => d.side === 'C').reduce((s, d) => s + d.amount, 0));
 
@@ -188,6 +253,7 @@ export async function traderActivity(trdr: number): Promise<TraderActivity> {
     quotes: docs.filter((d) => d.kind === 'quote').sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')),
     totals: { debit, credit, balance: round2(debit - credit) },
     softone: { debit: sDebit, credit: sCredit, balance: round2(sDebit - sCredit), matches: Math.abs(diff) < 0.01, diff },
+    aging,
     byYear: [...years.entries()].sort((a, b) => a[0] - b[0]).map(([year, v]) => ({ year, debit: round2(v.debit), credit: round2(v.credit) })),
     projects: projects.map((p) => ({
       prjc: p.prjc, code: p.code, name: p.name, isActive: p.isActive,
