@@ -64,7 +64,8 @@ export async function POST(req: Request) {
     const reg = byMtrl.get(l.lin)!;
     return { lin: l.lin, code: reg.code, name: reg.name, net: l.net, vatRate: l.vatRate, prjc: l.prjc ?? null, prjcStage: l.prjcStage ?? null };
   });
-  const document = expenseDocument({ trdr, supplierName: trader.name, number, date, comments, lines: entryLines });
+  const document = expenseDocument({ trdr, supplierName: trader.name,
+    supplierVat: trader.afm, number, date, comments, lines: entryLines });
   const totals = expenseTotals(entryLines);
 
   const doc = await prisma.ocrDocument.create({

@@ -60,6 +60,10 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'ocr.categorize', resource: 'ocr', action: 'categorize', description: 'Set category / notes on OCR documents' },
   { key: 'ocr.post', resource: 'ocr', action: 'post', description: 'Post OCR document to SoftOne' },
 
+  // Φάκελος λογιστή: ΜΟΝΟ η μηνιαία εξαγωγή παραστατικών (xlsx + zip). Σκόπιμα ξεχωριστό από τα
+  // ocr.*, ώστε ο εξωτερικός λογιστής να μην παίρνει την ουρά σαρώσεων και τα πρότυπα.
+  { key: 'accounting.export', resource: 'accounting', action: 'export', description: 'Λήψη του μηνιαίου φακέλου λογιστή (παραστατικά + κατάσταση)' },
+
   // European funding programs (ΕΣΠΑ / EU calls)
 
   // ── Operations ──
@@ -125,6 +129,7 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
     'kad.read', 'kad.manage',
     'metadata.read', 'metadata.manage',
     'ocr.read', 'ocr.create', 'ocr.delete', 'ocr.categorize', 'ocr.post',
+    'accounting.export',
     'projects.read', 'projects.manage', 'projects.financials',
     'recipes.read', 'recipes.manage',
     'floorplans.catalog',
@@ -148,7 +153,7 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
 /** Ελληνικές ετικέτες ομάδων για τη σελίδα «Δικαιώματα» (ό,τι λείπει εμφανίζεται με το κλειδί). */
 export const RESOURCE_LABELS: Record<string, string> = {
   users: 'Χρήστες', roles: 'Ρόλοι', permissions: 'Δικαιώματα', media: 'Media', companies: 'Εταιρείες',
-  kad: 'ΚΑΔ', metadata: 'Μητρώα αναφοράς', ocr: 'OCR / Έγγραφα', system: 'Σύστημα',
+  kad: 'ΚΑΔ', metadata: 'Μητρώα αναφοράς', ocr: 'OCR / Έγγραφα', accounting: 'Λογιστική', system: 'Σύστημα',
   projects: 'Έργα', recipes: 'Συνταγές τοποθέτησης', floorplans: 'Κατόψεις', dynamic_offers: 'Δυναμικές προσφορές', payments: 'Πληρωμές (Viva)', order_requests: 'Αιτήματα παραγγελίας', appointments: 'Ραντεβού', leads: 'Leads & newsletter', partners: 'Συνεργάτες', portal: 'Portal πελατών & συνεργατών',
   classifications: 'Κατηγορίες & ομάδες', units: 'Μονάδες μέτρησης', items: 'Είδη', files: 'Αρχεία πελατών & έργων', assistant: 'Air Jordan (βοηθός AI)',
 };

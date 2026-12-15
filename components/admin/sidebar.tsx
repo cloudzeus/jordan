@@ -114,6 +114,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/softone/accounts', label: 'Λογιστικό σχέδιο', icon: FiBook, permissions: ['metadata.read'] },
       { href: '/admin/accounting/questions', label: 'Ερωτήματα λογιστή', icon: FiHelpCircle, permissions: ['metadata.read'], badgeKey: 'openQuestions' },
       { href: '/admin/accounting/integrator', label: 'Αναφορά integrator', icon: FiClipboard, permissions: ['metadata.read'], badgeKey: 'integratorOpen' },
+      { href: '/admin/accounting/pack', label: 'Φάκελος λογιστή', icon: FiPackage, permissions: ['accounting.export'] },
     ],
   },
   {

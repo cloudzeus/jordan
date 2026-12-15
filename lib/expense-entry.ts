@@ -32,6 +32,8 @@ export interface ExpenseEntryLine {
 export interface ExpenseEntryInput {
   trdr: number;
   supplierName: string;
+  /** ΑΦΜ προμηθευτή: ο λογιστής το χρειάζεται στην κατάσταση του μήνα. */
+  supplierVat?: string | null;
   /** Αριθμός παραστατικού του ΕΚΔΟΤΗ, όπως είναι τυπωμένος. */
   number: string;
   /** `yyyy-mm-dd`. */
@@ -76,7 +78,7 @@ export function expenseDocument(input: ExpenseEntryInput): DocumentJson {
     kind: 'invoice',
     type: { label: 'Τιμολόγιο δαπανών', number: input.number },
     date: input.date,
-    issuer: { name: input.supplierName },
+    issuer: { name: input.supplierName, vat: input.supplierVat ?? null },
     lines: input.lines.map((l) => ({
       code: l.code ?? null,
       name: l.name,
