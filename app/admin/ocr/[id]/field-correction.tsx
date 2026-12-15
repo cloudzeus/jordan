@@ -41,6 +41,9 @@ export function FieldCorrection({ docId, mimeType, fileUrl, initialData, fields 
   const [activeField, setActiveField] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const page = 0; // single-page marquee for v1
+  // ΧΩΡΙΣ ΑΡΧΕΙΟ ΔΕΝ ΥΠΑΡΧΕΙ ΠΑΡΑΣΤΑΤΙΚΟ ΝΑ ΔΕΙΞΟΥΜΕ: η χειροκίνητη δαπάνη πληκτρολογήθηκε, οπότε
+  // το iframe έδειχνε ένα μαύρο κουτί με «file unavailable». Μένουν μόνο τα πεδία.
+  const hasFile = mimeType.startsWith('image/') || mimeType === 'application/pdf';
 
   const onComplete = useMemo(() => async (box: NormBox) => {
     if (!activeField) return;
@@ -102,20 +105,21 @@ export function FieldCorrection({ docId, mimeType, fileUrl, initialData, fields 
 
   return (
     <>
-      {!showDoc && (
+      {!showDoc && hasFile && (
         <button type="button" onClick={toggleDoc}
           className="mb-2 inline-flex items-center gap-1.5 rounded bg-sisyphus-500 px-3 py-1.5 text-(length:--fs-12) font-semibold text-white shadow-fluent-2 transition hover:bg-sisyphus-600">
           <FiChevronRight className="size-3.5" /> Εμφάνιση παραστατικού
         </button>
       )}
     <div
-      style={{ '--doc-col': showDoc ? '1fr' : '0px' } as React.CSSProperties}
-      className="grid grid-cols-1 gap-4 lg:grid-cols-[var(--doc-col)_1fr] lg:transition-[grid-template-columns] lg:duration-300 lg:ease-out"
+      style={{ '--doc-col': showDoc && hasFile ? '1fr' : '0px' } as React.CSSProperties}
+      className={`grid grid-cols-1 gap-4 ${hasFile ? 'lg:grid-cols-[var(--doc-col)_1fr] lg:transition-[grid-template-columns] lg:duration-300 lg:ease-out' : ''}`}
     >
       {/* Document with marquee overlay */}
       {/* ΧΩΡΙΣ `overflow-hidden` ΕΔΩ. Το `overflow-hidden` σε πρόγονο ΑΚΥΡΩΝΕΙ το `sticky` του
           παιδιού: το κουμπί κλεισίματος μετρήθηκε να φεύγει στο y=-204 ενώ ήταν δηλωμένο sticky.
           Η στρογγυλή γωνία του PDF περνά τώρα σε δικό του wrapper, πιο κάτω. */}
+      {hasFile && (
       <div className={`relative rounded-lg shadow-fluent-8 bg-neutral-4 transition-opacity duration-200 ${showDoc ? '' : 'pointer-events-none max-lg:hidden lg:h-0 lg:overflow-hidden lg:opacity-0'}`}>
         <div className="sticky top-0 z-20 flex justify-end rounded-t-lg bg-neutral-4/95 p-1.5 backdrop-blur-sm">
           <button type="button" onClick={toggleDoc}
@@ -144,6 +148,7 @@ export function FieldCorrection({ docId, mimeType, fileUrl, initialData, fields 
         </div>
         {activeField && <p className="p-2 text-xs text-sisyphus-600">Σύρε πλαίσιο πάνω στο «{FIELD_LABELS[activeField] ?? activeField}»…</p>}
       </div>
+      )}
 
       {/* Field editors */}
       <div>
