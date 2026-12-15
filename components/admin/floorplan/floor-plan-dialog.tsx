@@ -1843,7 +1843,6 @@ export function FloorPlanDialog({ owner, projectLabel, open, onOpenChange, canSa
                   <li><b>5.</b> Κλικ «Χώρος με κλικ» (R) για εμβαδά, ή «Περιοχή» (A) για μέτρηση.</li>
                   <li><b>6.</b> Δες 3D ή Pascal για το μοντέλο.</li>
                 </ol>
-              </section>
                   <Button className="w-full" size="sm" disabled={aiBusy || !gray} onClick={() => void detectAi()} style={{ background: '#6D28D9', color: '#fff' }}>
                     {aiBusy ? <FiLoader className="animate-spin" aria-hidden /> : <Sparkles className="size-3.5" aria-hidden />} {aiBusy ? 'Ανάγνωση σχεδίου… (~30″)' : 'Αναγνώριση χώρων με AI'}
                   </Button>
