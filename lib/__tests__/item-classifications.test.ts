@@ -5,7 +5,7 @@ vi.mock('server-only', () => ({}));
 const { softone, db } = vi.hoisted(() => {
   class SoftoneError extends Error {}
   return {
-    softone: { softoneCall: vi.fn(), softoneGetTable: vi.fn(), SoftoneError },
+    softone: { softoneCall: vi.fn(), softoneGetTable: vi.fn(), SoftoneError, SODTYPE_LABEL: {}, SOSOURCE_LABELS: {} },
     db: {
       softoneClassification: {
         findFirst: vi.fn(), findUnique: vi.fn(), aggregate: vi.fn(), upsert: vi.fn(), update: vi.fn(),

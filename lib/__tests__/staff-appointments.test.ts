@@ -15,7 +15,7 @@ vi.mock('@/lib/settings', () => ({ getSetting: vi.fn(async () => undefined), set
 const s1 = vi.hoisted(() => ({ softoneCreateCustomer: vi.fn(), softoneCreatePerson: vi.fn() }));
 vi.mock('@/lib/softone-lead', () => ({ softoneCreateCustomer: s1.softoneCreateCustomer }));
 vi.mock('@/lib/softone-person', () => ({ softoneCreatePerson: s1.softoneCreatePerson }));
-vi.mock('@/lib/softone', () => ({ SODTYPE_LABEL: { 13: 'Πελάτης' } }));
+vi.mock('@/lib/softone', () => ({ SODTYPE_LABEL: { 13: 'Πελάτης' }, SOSOURCE_LABELS: {} }));
 const sync = vi.hoisted(() => ({ syncAppointmentToSoftone: vi.fn(async () => 'SYNCED') }));
 vi.mock('@/lib/appointment-softone', () => sync);
 const inv = vi.hoisted(() => ({ sendAppointmentInvites: vi.fn(async () => ({ invitee: 'sent', users: [{ email: 'g@a.test', result: 'sent' }] })) }));

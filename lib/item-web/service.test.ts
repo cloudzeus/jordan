@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/settings', () => ({ getSetting: vi.fn() }));
 vi.mock('@/lib/ai/usage', () => ({ logAiUsage: vi.fn() }));
-vi.mock('./fetch', () => ({ fetchPublic: vi.fn(), pageImage: vi.fn() }));
+vi.mock('./fetch', () => ({ fetchPublic: vi.fn() }));
+vi.mock('./page-assets', () => ({ pageAssets: vi.fn() }));
 import { getSetting } from '@/lib/settings';
-import { fetchPublic, pageImage } from './fetch';
+import { fetchPublic } from './fetch';
+import { pageAssets } from './page-assets';
 import { researchItem } from './service';
 
 const item = { mtrl: 1, name: 'Exact product', name2: null, code1: 'MODEL-1', code2: null };
@@ -18,7 +20,7 @@ describe('web research provider boundary', () => {
     vi.stubGlobal('fetch', mockFetch);
     vi.mocked(getSetting).mockResolvedValue('test-key');
     vi.mocked(fetchPublic).mockResolvedValue({ buffer: Buffer.from('<html/>'), mime: 'text/html', url: sourceUrl });
-    vi.mocked(pageImage).mockReturnValue('https://manufacturer.example/photo.jpg');
+    vi.mocked(pageAssets).mockReturnValue({ images: ['https://manufacturer.example/photo.jpg'], documents: [], text: '', title: 'Product' });
   });
   function respond(annotations: unknown[] = [{ type: 'url_citation', url_citation: { url: sourceUrl, title: 'Product' } }]) {
     mockFetch.mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ attributes: [attr] }), annotations } }], usage: {} })));

@@ -17,6 +17,8 @@ export default defineConfig([
   globalIgnores([
     '.next/**', 'node_modules/**', 'public/**', 'out/**', 'build/**', 'dist/**',
     'prisma/migrations/**', 'next-env.d.ts', 'mobile-app/**', 'softone/**', '**/*.min.js',
+    // Τα worktrees είναι αντίγραφα του ίδιου repo — το lint τα έβλεπε ως ξεχωριστά αρχεία.
+    '.claude/**',
   ]),
 
   js.configs.recommended,
