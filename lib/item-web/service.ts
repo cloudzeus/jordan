@@ -6,11 +6,14 @@ import { parseResearch, publicHttpsUrl, type Source, type WebImage, type WebDocu
 import { fetchPublic } from './fetch';
 import { pageAssets } from './page-assets';
 
+export const DEFAULT_WEB_MODEL = 'google/gemini-3.8-flash';
+
 export async function researchItem(item: { mtrl: number; name: string; name2: string | null; code1: string | null; code2: string | null }, query: string, userId: string) {
   const key = ((await getSetting<string>('ai.openrouterApiKey')) || process.env.OPENROUTER_API_KEY || '').trim();
   if (!key) throw new Error('Για αναζήτηση web χρειάζεται κλειδί OpenRouter στις Ρυθμίσεις → AI.');
   const started = Date.now();
-  const model = 'google/gemini-2.5-flash';
+  // Ρυθμιζόμενο: όταν το OpenRouter αποσύρει ένα μοντέλο, η αναζήτηση επιστρέφει 404 — αλλάζει από τις Ρυθμίσεις.
+  const model = ((await getSetting<string>('ai.webSearchModel')) || '').trim() || DEFAULT_WEB_MODEL;
   const response = await fetch(OPENROUTER_URL, {
     method: 'POST', signal: AbortSignal.timeout(90000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...providerHeaders(OPENROUTER_URL) },
