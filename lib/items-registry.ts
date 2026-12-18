@@ -5,6 +5,7 @@ import 'server-only';
 import { prisma } from '@/lib/db';
 import { primaryThumbs } from '@/lib/item-media/thumbs';
 import { stockByItem } from '@/lib/item-stock';
+import { lastPurchasePrices, type LastPurchase } from '@/lib/last-purchase-price';
 
 export async function loadItemRows(kind: 'products' | 'services') {
   const isService = kind === 'services';
@@ -18,11 +19,27 @@ export async function loadItemRows(kind: 'products' | 'services') {
       select: { mtrl: true, status: true, needsReview: true, group: { select: { key: true, name: true, parent: { select: { name: true } } } } },
     }),
   ]);
+  // Τελευταία αγορά (κόστος + προμηθευτής) από τα παραστατικά αγορών. Αν το SoftOne δεν απαντήσει,
+  // οι δύο στήλες μένουν κενές — η σελίδα ΔΕΝ πέφτει γι' αυτές.
+  const lastBuy = await lastPurchasePrices(items.map((i) => i.mtrl)).catch(() => new Map<number, LastPurchase>());
+  const supplierTrdrs = [...new Set([...lastBuy.values()].map((l) => l.trdr).filter((t): t is number => t != null))];
+  const supplierName = new Map(
+    (supplierTrdrs.length > 0
+      ? await prisma.softoneTrader.findMany({ where: { trdr: { in: supplierTrdrs } }, select: { trdr: true, name: true } })
+      : []).map((t) => [t.trdr, t.name]),
+  );
+
   const groupOf = new Map(groupRows.map((g) => [g.mtrl, g.group ? {
     key: g.group.key, name: g.group.name, path: [g.group.parent?.name, g.group.name].filter(Boolean).join(' › '),
     status: g.status, review: g.needsReview,
   } : null]));
-  return items.map((i) => ({
-    ...i, thumbUrl: thumbs.get(i.mtrl) ?? null, stock: stock ? stock.get(i.mtrl) ?? {} : undefined, group: groupOf.get(i.mtrl) ?? null,
-  }));
+  return items.map((i) => {
+    const lb = lastBuy.get(i.mtrl);
+    return {
+      ...i, thumbUrl: thumbs.get(i.mtrl) ?? null, stock: stock ? stock.get(i.mtrl) ?? {} : undefined, group: groupOf.get(i.mtrl) ?? null,
+      lastBuy: lb
+        ? { cost: lb.unitCost, date: lb.date, fincode: lb.fincode, supplier: (lb.trdr != null ? supplierName.get(lb.trdr) : null) ?? null }
+        : null,
+    };
+  });
 }

@@ -25,14 +25,17 @@ export type LastPurchase = {
   date: string;
   findoc: number;
   fincode: string;
+  /** Ο προμηθευτής της κεφαλής (TRDR) — `null` αν το παραστατικό δεν τον έχει. */
+  trdr: number | null;
 };
 
 const PURCHASES = 1251;
 const HEADERS_TTL_MS = 5 * 60_000;
 const CHUNK = 200;
 
-let headers: { at: number; byId: Map<number, { date: string; fincode: string }> } | null = null;
-let headersLoading: Promise<Map<number, { date: string; fincode: string }>> | null = null;
+type Head = { date: string; fincode: string; trdr: number | null };
+let headers: { at: number; byId: Map<number, Head> } | null = null;
+let headersLoading: Promise<Map<number, Head>> | null = null;
 
 /** Κεφαλές παραστατικών αγορών (λίγες εκατοντάδες) — από τον καθρέφτη, ή ζωντανά κρατιούνται 5 λεπτά στη μνήμη. */
 async function purchaseHeaders(force = false, mirror = false) {
@@ -40,7 +43,7 @@ async function purchaseHeaders(force = false, mirror = false) {
   if (!force && headers && Date.now() - headers.at < HEADERS_TTL_MS) return headers.byId;
   if (headersLoading) return headersLoading;
   headersLoading = (async () => {
-    const byId = await buildHeaders(await softoneGetTable('FINDOC', ['FINDOC', 'TRNDATE', 'FINCODE', 'SERIES'], `SOSOURCE=${PURCHASES} AND ISCANCEL=0`));
+    const byId = await buildHeaders(await softoneGetTable('FINDOC', ['FINDOC', 'TRNDATE', 'FINCODE', 'SERIES', 'TRDR'], `SOSOURCE=${PURCHASES} AND ISCANCEL=0`));
     headers = { at: Date.now(), byId };
     return byId;
   })().finally(() => { headersLoading = null; });
@@ -49,12 +52,13 @@ async function purchaseHeaders(force = false, mirror = false) {
 
 async function buildHeaders(rows: Record<string, string>[]) {
   const series = await purchaseSeriesMap();
-  const byId = new Map<number, { date: string; fincode: string }>();
+  const byId = new Map<number, Head>();
   for (const r of rows) {
     if (series.get(r.SERIES)?.kind !== 'invoice') continue;
     const d = s1DateOrNull(r.TRNDATE);
     const id = Number(r.FINDOC);
-    if (d && Number.isInteger(id)) byId.set(id, { date: d.toISOString(), fincode: r.FINCODE });
+    const trdr = Number(r.TRDR);
+    if (d && Number.isInteger(id)) byId.set(id, { date: d.toISOString(), fincode: r.FINCODE, trdr: Number.isInteger(trdr) && trdr > 0 ? trdr : null });
   }
   return byId;
 }
@@ -84,7 +88,7 @@ export async function lastPurchasePrices(mtrls: number[], opts: { fresh?: boolea
       const cur = out.get(mtrl);
       // Η πιο πρόσφατη ημερομηνία κερδίζει· στην ίδια ημέρα, το μεταγενέστερο παραστατικό.
       if (!cur || head.date > cur.date || (head.date === cur.date && findoc > cur.findoc)) {
-        out.set(mtrl, { mtrl, unitCost, date: head.date, findoc, fincode: head.fincode });
+        out.set(mtrl, { mtrl, unitCost, date: head.date, findoc, fincode: head.fincode, trdr: head.trdr });
       }
     }
   }

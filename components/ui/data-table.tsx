@@ -72,6 +72,11 @@ export interface DataTableProps<TData, TValue> {
   emptyState?: React.ReactNode;
   toolbar?: React.ReactNode;
   enableSelection?: boolean;
+  /**
+   * Μαζικές ενέργειες στη μπάρα. Δέχεται τις ΕΠΙΛΕΓΜΕΝΕΣ εγγραφές (μπορεί να είναι καμία — μια
+   * ενέργεια σαν την εξαγωγή δουλεύει και σε όλη τη λίστα) και τον καθαρισμό της επιλογής.
+   */
+  selectionToolbar?: (ctx: { rows: TData[]; clear: () => void }) => React.ReactNode;
   initialColumnVisibility?: VisibilityState;
   /**
    * ΟΡΙΖΟΝΤΙΟ SCROLL ΔΕΝ ΥΠΑΡΧΕΙ — ΑΠΟΚΡΥΠΤΟΥΜΕ ΣΤΗΛΕΣ ΜΕΧΡΙ ΝΑ ΧΩΡΕΣΕΙ.
@@ -138,6 +143,7 @@ export function DataTable<TData, TValue>({
   emptyState,
   toolbar,
   enableSelection = false,
+  selectionToolbar,
   initialColumnVisibility,
   responsiveHide,
   growColumnId,
@@ -203,7 +209,14 @@ export function DataTable<TData, TValue>({
     if (orderKey) {
       try {
         const stored = window.localStorage.getItem(orderKey);
-        if (stored) setColumnOrder(JSON.parse(stored));
+        // Οι εσωτερικές στήλες (επιλογή, επέκταση) μένουν ΠΑΝΤΑ πρώτες: μια αποθηκευμένη σειρά από
+        // παλιότερη έκδοση δεν τις περιέχει και η βιβλιοθήκη θα τις πετούσε στο τέλος — το checkbox
+        // θα εμφανιζόταν δεξιά.
+        if (stored) {
+          const rest = (JSON.parse(stored) as string[]).filter((id) => id !== '__select' && id !== '__expand');
+          const internals = [enableSelection ? '__select' : null, expandable ? '__expand' : null].filter(Boolean) as string[];
+          setColumnOrder(rest.length ? [...internals, ...rest] : []);
+        }
       } catch {}
     }
     const sizeKey = persistKey ? `dt:${persistKey}:sizing` : null;
@@ -237,6 +250,27 @@ export function DataTable<TData, TValue>({
 
   const enrichedColumns = React.useMemo<ColumnDef<TData, TValue>[]>(() => {
     const cols: ColumnDef<TData, TValue>[] = [];
+    if (enableSelection) {
+      cols.push({
+        id: '__select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected() ? true : table.getIsSomePageRowsSelected() ? 'indeterminate' : false}
+            onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
+            aria-label="Επιλογή όλων"
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(v) => row.toggleSelected(!!v)}
+            aria-label="Επιλογή σειράς"
+            onClick={(e) => e.stopPropagation()}
+          />
+        ),
+        size: 32, enableResizing: false, enableSorting: false, enableHiding: false,
+      } as ColumnDef<TData, TValue>);
+    }
     if (expandable) {
       cols.push({
         id: '__expand',
@@ -259,27 +293,6 @@ export function DataTable<TData, TValue>({
           >
             {row.getIsExpanded() ? <FiChevronDown className="h-3.5 w-3.5" /> : <FiChevronRight className="h-3.5 w-3.5" />}
           </button>
-        ),
-        size: 32, enableResizing: false, enableSorting: false, enableHiding: false,
-      } as ColumnDef<TData, TValue>);
-    }
-    if (enableSelection) {
-      cols.push({
-        id: '__select',
-        header: ({ table }) => (
-          <Checkbox
-            checked={table.getIsAllPageRowsSelected() ? true : table.getIsSomePageRowsSelected() ? 'indeterminate' : false}
-            onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
-            aria-label="Επιλογή όλων"
-          />
-        ),
-        cell: ({ row }) => (
-          <Checkbox
-            checked={row.getIsSelected()}
-            onCheckedChange={(v) => row.toggleSelected(!!v)}
-            aria-label="Επιλογή σειράς"
-            onClick={(e) => e.stopPropagation()}
-          />
         ),
         size: 32, enableResizing: false, enableSorting: false, enableHiding: false,
       } as ColumnDef<TData, TValue>);
@@ -499,6 +512,11 @@ export function DataTable<TData, TValue>({
           />
         </div>
         {toolbar}
+        {enableSelection && selectionToolbar
+          && selectionToolbar({
+            rows: table.getSelectedRowModel().rows.map((r) => r.original),
+            clear: () => table.resetRowSelection(),
+          })}
         <div className="ml-auto flex items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

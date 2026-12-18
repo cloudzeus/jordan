@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field, FormSection, RowHint, fieldCls } from '@/components/admin/form-kit';
 import { DataTable } from '@/components/ui/data-table';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { syncErrorMessage } from '@/lib/softone-sync/sync-error';
 
 import { MultiSelectCombo, type MultiGroup } from '@/components/ui/multi-select-combo';
@@ -42,6 +43,8 @@ export type ItemRecord = {
   stock?: Record<string, number>;
   /** Ομάδα κατηγοριοποίησης (ιεραρχία ομάδων) — null αν δεν υπάρχει πρόταση. */
   group?: ItemGroupTag | null;
+  /** Τελευταία αγορά από τα παραστατικά του SoftOne: κόστος μονάδας και προμηθευτής. */
+  lastBuy?: { cost: number; date: string; fincode: string; supplier: string | null } | null;
 };
 
 /** Μικρό badge ομάδας: χρώμα του κλάδου· διακεκομμένο περίγραμμα όσο είναι μόνο πρόταση. */
@@ -214,6 +217,126 @@ function fmtPrice(n: number | null) {
   return <span className="tabular-nums">{new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(n)}</span>;
 }
 
+/**
+ * Μαζικές ενέργειες στις επιλεγμένες γραμμές. Γράφει ΜΙΑ-ΜΙΑ μέσω του ίδιου endpoint με τη
+ * μεμονωμένη αδρανοποίηση, ώστε κάθε εγγραφή να επαληθεύεται ζωντανά στο SoftOne — ποτέ διαγραφή.
+ */
+function ItemsBulkActions({ rows, allRows, variant, clear, onDone }: {
+  rows: ItemRecord[];
+  /** Ό,τι δείχνει ο πίνακας με τα τρέχοντα φίλτρα — η εξαγωγή πέφτει εδώ όταν δεν υπάρχει επιλογή. */
+  allRows: ItemRecord[];
+  variant: 'products' | 'services';
+  clear: () => void;
+  onDone: () => void;
+}) {
+  const [confirming, setConfirming] = React.useState(false);
+  const [done, setDone] = React.useState<number | null>(null);
+  const [exporting, setExporting] = React.useState(false);
+  const eligible = rows.filter((r) => r.isActive !== false);
+  const exportRows = rows.length > 0 ? rows : allRows;
+
+  // Απογραφή: το φύλλο φτιάχνεται στον server (ίδια δεδομένα με τη λίστα) και κατεβαίνει εδώ.
+  const exportXlsx = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch('/api/admin/items/stocktake', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: variant, mtrls: exportRows.map((r) => r.mtrl) }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.message ?? 'Η εξαγωγή απέτυχε.');
+        return;
+      }
+      const blob = await res.blob();
+      const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name ? decodeURIComponent(name) : 'apografi.xlsx';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast.success(`Κατέβηκε φύλλο απογραφής με ${exportRows.length.toLocaleString('el-GR')} γραμμές.`);
+    } catch {
+      toast.error('Σφάλμα δικτύου — το αρχείο δεν κατέβηκε.');
+    } finally { setExporting(false); }
+  };
+
+  const run = async () => {
+    setDone(0);
+    let ok = 0;
+    let already = 0;
+    const fails: string[] = [];
+    for (const r of eligible) {
+      const res = await fetch(`/api/admin/softone/items/${r.mtrl}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deactivate: true }),
+      }).catch(() => null);
+      const d = res ? await res.json().catch(() => ({})) : {};
+      if (res?.ok) ok++;
+      else if (d.error === 'already_inactive') already++;
+      else fails.push(`${r.code}: ${d.message ?? 'σφάλμα δικτύου'}`);
+      setDone((n) => (n ?? 0) + 1);
+    }
+    setDone(null);
+    setConfirming(false);
+    if (ok > 0) toast.success(`Αδρανοποιήθηκαν ${ok} εγγραφές στο SoftOne${already ? ` · ${already} ήταν ήδη ανενεργές` : ''}`);
+    else if (already > 0 && fails.length === 0) toast.info(`Όλες οι επιλεγμένες (${already}) ήταν ήδη ανενεργές.`);
+    if (fails.length > 0) {
+      toast.error(`${fails.length} δεν αδρανοποιήθηκαν`, { description: fails.slice(0, 5).join(' · ') });
+    }
+    clear();
+    onDone();
+  };
+
+  const busy = done !== null;
+  return (
+    <>
+      <Select
+        value=""
+        onValueChange={(v) => {
+          if (v === 'deactivate') setConfirming(true);
+          if (v === 'export') void exportXlsx();
+        }}
+      >
+        <SelectTrigger size="sm" className="w-[16rem] text-(length:--fs-12)" aria-label="Μαζικές ενέργειες" disabled={exporting}>
+          <SelectValue placeholder={exporting ? 'Εξαγωγή…' : `Μαζικές ενέργειες${rows.length > 0 ? ` (${rows.length})` : ''}`} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="export" className="text-(length:--fs-12)">
+            Εξαγωγή σε Excel για απογραφή ({exportRows.length.toLocaleString('el-GR')})
+          </SelectItem>
+          <SelectItem value="deactivate" disabled={eligible.length === 0} className="text-(length:--fs-12)">
+            Αδρανοποίηση στο SoftOne{rows.length === 0 ? ' (διάλεξε γραμμές)' : ''}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+
+      <Dialog open={confirming} onOpenChange={(o) => { if (!busy) setConfirming(o); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Αδρανοποίηση {eligible.length} εγγραφών</DialogTitle>
+            <DialogDescription>
+              Οι εγγραφές γίνονται ανενεργές στο SoftOne — δεν διαγράφονται και η ενέργεια αναιρείται από το SoftOne.
+              {rows.length !== eligible.length && ` ${rows.length - eligible.length} από τις επιλεγμένες είναι ήδη ανενεργές και παραλείπονται.`}
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-48 overflow-y-auto rounded-md border border-border p-2 text-(length:--fs-12)">
+            {eligible.slice(0, 50).map((r) => (
+              <li key={r.mtrl} className="truncate"><span className="font-mono tabular-nums text-muted-foreground">{r.code}</span> · {r.name}</li>
+            ))}
+            {eligible.length > 50 && <li className="text-muted-foreground">…και άλλες {eligible.length - 50}</li>}
+          </ul>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>Άκυρο</Button>
+            <Button variant="destructive" onClick={() => void run()} disabled={busy || eligible.length === 0}>
+              {busy ? `Αδρανοποίηση… ${done} από ${eligible.length}` : 'Αδρανοποίηση'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 export function ItemsTableClient({
   rows,
   variant,
@@ -306,6 +429,31 @@ export function ItemsTableClient({
       accessorKey: 'price', header: 'Τιμή λιανικής', size: 130, meta: { align: 'right' },
       cell: ({ row }) => fmtPrice(row.original.price),
     });
+    // Τελευταία αγορά: το κόστος που μετράει για την κοστολόγηση, και από ποιον το πήραμε.
+    base.push(
+      {
+        id: 'lastBuyCost', header: 'Τελ. τιμή αγοράς', size: 135, meta: { align: 'right' },
+        accessorFn: (r) => r.lastBuy?.cost ?? null,
+        cell: ({ row }) => {
+          const lb = row.original.lastBuy;
+          if (!lb) return DASH;
+          return (
+            <span title={`${lb.fincode} · ${new Date(lb.date).toLocaleDateString('el-GR')}`} className="block text-right">
+              <span className="tabular-nums">{new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(lb.cost)}</span>
+              <span className="block text-(length:--fs-10) tabular-nums text-muted-foreground">{new Date(lb.date).toLocaleDateString('el-GR')}</span>
+            </span>
+          );
+        },
+      },
+      {
+        id: 'lastBuySupplier', header: 'Προμηθευτής τελ. αγοράς', size: 190,
+        accessorFn: (r) => r.lastBuy?.supplier ?? '',
+        cell: ({ row }) => {
+          const sup = row.original.lastBuy?.supplier;
+          return sup ? <span className="block truncate text-(length:--fs-12)" title={sup}>{sup}</span> : DASH;
+        },
+      },
+    );
     if (canManage) {
       base.push({
         id: 'actions', header: () => <span className="sr-only">Ενέργειες</span>, size: 48, enableSorting: false,
@@ -343,7 +491,15 @@ export function ItemsTableClient({
         searchKey="name"
         searchPlaceholder="Αναζήτηση (κωδικός, EAN, εργοστασίου, περιγραφή…)"
         persistKey={`admin.${variant}.table.v1`}
+        /* Χωρίς οριζόντιο scroll: με τις στήλες αποθηκών ο πίνακας δεν χωράει σε laptop. Σειρά
+           θυσίας από τη λιγότερο προς την περισσότερο χρήσιμη στη δουλειά. */
+        responsiveHide={['code2', 'code1', 'lastBuySupplier', 'lastBuyCost']}
+        growColumnId="name"
         toolbar={toolbar}
+        enableSelection={canManage}
+        selectionToolbar={({ rows: sel, clear }) => (
+          <ItemsBulkActions rows={sel} allRows={shownRows} variant={variant} clear={clear} onDone={() => router.refresh()} />
+        )}
         // Ανοιγμένη γραμμή: Info (υπόλοιπα, στοιχεία) · Media · Αγορές.
         expandable={(r) => <ItemExpandPanel mtrl={r.mtrl} canManage={canManage} isService={r.isService} />}
         pageSize={50}
