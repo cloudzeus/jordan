@@ -91,6 +91,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/product-data', label: 'Δεδομένα προϊόντων', icon: FiPackage, permissions: ['metadata.read'] },
       { href: '/admin/services', label: 'Υπηρεσίες', icon: FiTool, permissions: ['metadata.read'] },
       { href: '/admin/expenses', label: 'Έξοδα & λογιστικά', icon: FiBookOpen, permissions: ['metadata.read'] },
+      { href: '/admin/documents', label: 'Παραστατικά SoftOne', icon: FiFileText, permissions: ['documents.read'] },
       { href: '/admin/doc-series', label: 'Σειρές παραστατικών', icon: FiList, permissions: ['metadata.read'] },
       { href: '/admin/reference-data', label: 'Μητρώα αναφοράς', icon: FiLayers, permissions: ['metadata.read'] },
       { href: '/admin/business-types', label: 'Νομικές Μορφές', icon: FiBriefcase, permissions: ['metadata.read'] },

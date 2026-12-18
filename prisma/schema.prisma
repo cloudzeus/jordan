@@ -2534,12 +2534,15 @@ model SoftoneFindoc {
   comments1 String?
   remarks   String?
   insDate   DateTime? // INSDATE (πλήρης ώρα, όπως τη γράφει ο SoftOne)
+  insUser   Int? // INSUSER — ποιος χρήστης SoftOne το καταχώρησε (όνομα: lib/softone-action → softoneUsers)
+  updUser   Int? // UPDUSER — ποιος το άλλαξε τελευταίος
   updRaw    String? // UPDDATE αυτούσιο — συγκρίνεται στη νυχτερινή συμφωνία
   syncedAt  DateTime  @default(now())
 
   @@index([trdr])
   @@index([prjc])
   @@index([sosource, trnDate])
+  @@index([insUser])
 }
 
 /// MTRLINES — γραμμές ειδών/υπηρεσιών. Ο πίνακας ΔΕΝ έχει UPDDATE (GetTable: «Stream read error»):

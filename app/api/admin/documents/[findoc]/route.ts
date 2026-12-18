@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 // GET — κεφαλή + γραμμές ενός παραστατικού από το SoftOne (μόνο ανάγνωση).
 // Το βλέπουν όσοι βλέπουν έργα ή συναλλασσόμενους — εκεί εμφανίζονται τα παραστατικά.
 export async function GET(_req: Request, ctx: { params: Promise<{ findoc: string }> }) {
-  await requireAnyPermission('projects.read', 'metadata.read');
+  await requireAnyPermission('projects.read', 'metadata.read', 'documents.read');
   const findoc = Number((await ctx.params).findoc);
   if (!Number.isInteger(findoc) || findoc <= 0) return NextResponse.json({ error: 'invalid_findoc' }, { status: 400 });
   try {

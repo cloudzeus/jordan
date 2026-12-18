@@ -93,7 +93,7 @@ export function chunk<T>(arr: T[], size: number): T[][] {
 // πεδίο εδώ χωρίς να το δεις να επιστρέφει.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const FINDOC_FIELDS = ['FINDOC', 'FINCODE', 'TRNDATE', 'SERIES', 'SOSOURCE', 'TRDR', 'PRJC', 'NETAMNT', 'VATAMNT', 'SUMAMNT', 'DISC1PRC', 'DISC1VAL', 'ISCANCEL', 'COMMENTS', 'COMMENTS1', 'REMARKS', 'INSDATE', 'UPDDATE'];
+export const FINDOC_FIELDS = ['FINDOC', 'FINCODE', 'TRNDATE', 'SERIES', 'SOSOURCE', 'TRDR', 'PRJC', 'NETAMNT', 'VATAMNT', 'SUMAMNT', 'DISC1PRC', 'DISC1VAL', 'ISCANCEL', 'COMMENTS', 'COMMENTS1', 'REMARKS', 'INSDATE', 'INSUSER', 'UPDUSER', 'UPDDATE'];
 export const MTRLINE_FIELDS = ['FINDOC', 'MTRLINES', 'LINENUM', 'MTRL', 'QTY1', 'QTY', 'MTRUNIT', 'PRICE', 'DISC1PRC', 'DISC2PRC', 'DISC1VAL', 'LINEVAL', 'NETLINEVAL', 'VAT', 'VATAMNT', 'COMMENTS', 'COMMENTS1', 'PRJC', 'SODTYPE', 'FINDOCS'];
 export const TRDLINE_FIELDS = ['FINDOC', 'TRDTLINES', 'TRDR', 'LINENUM', 'LINEVAL', 'PRJC'];
 /** Τα πρώτα 8 έχουν δικές τους στήλες· τα υπόλοιπα (ΑΑΔΕ) πάνε στο `data`. Επιβεβαιωμένα ζωντανά 2026-10-19. */
@@ -145,6 +145,8 @@ export function mapFindoc(r: Row) {
     comments1: text(r.COMMENTS1),
     remarks: text(r.REMARKS),
     insDate: s1DateTime(r.INSDATE),
+    insUser: idOrNull(r.INSUSER),
+    updUser: idOrNull(r.UPDUSER),
     updRaw: s1Stamp(r.UPDDATE),
   };
 }
@@ -294,13 +296,14 @@ export function findocRow(d: {
   findoc: number; fincode: string; trnDate: Date | null; series: string; sosource: number; trdr: number | null; prjc: number | null;
   net: number; vat: number; total: number; disc1Prc: number; disc1Val: number; isCancel: number;
   comments: string | null; comments1: string | null; remarks: string | null; insDate: Date | null; updRaw: string | null;
+  insUser?: number | null; updUser?: number | null;
 }): Row {
   return {
     FINDOC: s(d.findoc), FINCODE: d.fincode, TRNDATE: stampOf(d.trnDate), SERIES: d.series, SOSOURCE: s(d.sosource),
     TRDR: s(d.trdr), PRJC: s(d.prjc), NETAMNT: s(d.net), VATAMNT: s(d.vat), SUMAMNT: s(d.total),
     DISC1PRC: s(d.disc1Prc), DISC1VAL: s(d.disc1Val), ISCANCEL: s(d.isCancel),
     COMMENTS: d.comments ?? '', COMMENTS1: d.comments1 ?? '', REMARKS: d.remarks ?? '',
-    INSDATE: stampOf(d.insDate), UPDDATE: d.updRaw ?? '',
+    INSDATE: stampOf(d.insDate), INSUSER: s(d.insUser ?? null), UPDUSER: s(d.updUser ?? null), UPDDATE: d.updRaw ?? '',
   };
 }
 
