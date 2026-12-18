@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import {
+  FiSettings,
   FiBookOpen, FiUser, FiUsers, FiShield, FiBriefcase, FiImage,
   FiCpu, FiLayers, FiTag, FiActivity, FiHome, FiMapPin,
 } from 'react-icons/fi';
@@ -73,6 +74,12 @@ export const MODULE_META: Record<string, ModuleMeta> = {
     icon: FiLayers,
     gradientFrom: '#2dd4bf', gradientTo: '#14b8a6',
     accent: '#0f766e', accentSoft: '#ccfbf1',
+  },
+  system: {
+    label: 'Σύστημα', description: 'Backups, προγραμματισμένες εργασίες, ρυθμίσεις',
+    icon: FiSettings,
+    gradientFrom: '#a78bfa', gradientTo: '#7c3aed',
+    accent: '#6d28d9', accentSoft: '#ede9fe',
   },
   audit: {
     label: 'Audit log', description: 'Ιστορικό ενεργειών',

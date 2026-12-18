@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FiMail,
   FiGrid, FiUsers, FiShield, FiKey, FiImage, FiChevronDown, FiList, FiTag, FiMaximize2, FiTrendingDown, FiShoppingCart,
-  FiActivity, FiSettings, FiFileText, FiInbox, FiEdit3, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiUserCheck, FiBox, FiTool, FiFolder, FiAlertCircle, FiUserPlus, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMap, FiMenu, FiX, FiFilePlus,
+  FiActivity, FiSettings, FiFileText, FiInbox, FiEdit3, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiUserCheck, FiBox, FiTool, FiFolder, FiAlertCircle, FiUserPlus, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMap, FiMenu, FiX, FiFilePlus, FiClock,
 } from 'react-icons/fi';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { AirJordanIcon } from '@/components/assistant/air-jordan-icon';
@@ -123,6 +123,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/admin/audit', label: 'Audit log', icon: FiActivity, permissions: ['system.audit'] },
       { href: '/admin/backups', label: 'Backups', icon: FiDatabase, permissions: ['system.backups'] },
+      { href: '/admin/scheduled-tasks', label: 'Προγραμματισμένες εργασίες', icon: FiClock, permissions: ['system.settings'] },
       { href: '/admin/settings', label: 'Ρυθμίσεις', icon: FiSettings, permissions: ['system.settings'] },
       { href: '/admin/ai-usage', label: 'AI Usage', icon: FiCpu, requireRoleKey: 'SUPER_ADMIN' },
       { href: '/admin/docs', label: 'API Docs', icon: FiFileText, requireRoleKey: 'SUPER_ADMIN' },

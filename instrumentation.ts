@@ -17,6 +17,13 @@ export async function register(): Promise<void> {
   } catch (e) {
     console.error('[instrumentation] job worker not started', (e as Error).message);
   }
+  // Προγραμματισμένες εργασίες (νυχτερινή συμφωνία, μητρώα, backup) — lib/scheduled-tasks/worker.ts.
+  try {
+    const { startScheduledTasksWorker } = await import('./lib/scheduled-tasks/worker');
+    startScheduledTasksWorker();
+  } catch (e) {
+    console.error('[instrumentation] scheduled tasks worker not started', (e as Error).message);
+  }
   // Καθρέφτης SoftOne (παραστατικά + μητρώα, αυξητικά με UPDDATE) — lib/softone-mirror/worker.ts.
   try {
     const { startMirrorWorker } = await import('./lib/softone-mirror/worker');

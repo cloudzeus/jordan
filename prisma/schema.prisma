@@ -4340,3 +4340,38 @@ model Message {
   @@index([trdr, createdAt])
   @@index([contractId])
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ΠΡΟΓΡΑΜΜΑΤΙΣΜΕΝΕΣ ΕΡΓΑΣΙΕΣ (lib/scheduled-tasks). ΤΙ τρέχει ορίζεται στον ΚΩΔΙΚΑ (μητρώο
+// registry.ts)· εδώ μένει μόνο ΠΟΤΕ τρέχει και ΤΙ έγινε. Μια εργασία που φεύγει από το μητρώο
+// αφήνει πίσω της γραμμή — αγνοείται, δεν ενοχλεί.
+// ─────────────────────────────────────────────────────────────────────────────
+
+model ScheduledTask {
+  key       String  @id // κλειδί του μητρώου (lib/scheduled-tasks/registry.ts)
+  enabled   Boolean @default(true)
+  /// Κάθε πόσα λεπτά. Κενό ⇒ ισχύει το `dailyAt`, αλλιώς η προεπιλογή του μητρώου.
+  everyMin  Int?
+  /// «HH:MM» σε ώρα Αθήνας, για τις ημερήσιες. Υπερισχύει του `everyMin`.
+  dailyAt   String?
+  lastRunAt DateTime?
+  lastOkAt  DateTime?
+  lastMs    Int?
+  lastError String?
+
+  runs ScheduledTaskRun[]
+}
+
+model ScheduledTaskRun {
+  id        String   @id @default(cuid())
+  key       String
+  startedAt DateTime @default(now())
+  ms        Int      @default(0)
+  ok        Boolean  @default(false)
+  /// Σύνοψη («1595 παραστατικά») ή το μήνυμα του σφάλματος.
+  message   String?
+  trigger   String // worker | manual
+  task      ScheduledTask @relation(fields: [key], references: [key], onDelete: Cascade)
+
+  @@index([key, startedAt])
+}
