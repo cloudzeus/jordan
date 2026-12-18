@@ -16,7 +16,7 @@ const { db, rbac, bunny, ocr, sm, tpl, dt, thumb, writer, ex } = vi.hoisted(() =
   },
   rbac: { requirePermission: vi.fn() },
   bunny: { bunnyUploadPrivate: vi.fn(), bunnyDownload: vi.fn(), bunnyDelete: vi.fn() },
-  ocr: { extractDocument: vi.fn(), UPGRADED_VISION_MODEL: 'gemini-2.5-pro' },
+  ocr: { extractDocument: vi.fn(), UPGRADED_VISION_MODEL: 'gemini-3.1-pro-preview' },
   sm: { buildSoftoneMatch: vi.fn(), matchDocItems: vi.fn(), buildDuplicateCheck: vi.fn(), applyUtilityCategory: vi.fn().mockResolvedValue(false) },
   tpl: { runMatchingTemplate: vi.fn() },
   dt: { classifyDocument: vi.fn() },
@@ -232,7 +232,7 @@ describe('POST /api/admin/ocr/[id]/reextract', () => {
 
   it('ισχυρότερο μοντέλο ΜΟΝΟ για την κλήση — η γενική ρύθμιση δεν αγγίζεται', async () => {
     await reextract(new Request('http://localhost/x', { method: 'POST' }), ctx());
-    expect(ocr.extractDocument).toHaveBeenCalledWith(expect.objectContaining({ visionModel: 'gemini-2.5-pro' }));
+    expect(ocr.extractDocument).toHaveBeenCalledWith(expect.objectContaining({ visionModel: 'gemini-3.1-pro-preview' }));
     expect(db.appSetting.upsert).not.toHaveBeenCalled();
   });
 

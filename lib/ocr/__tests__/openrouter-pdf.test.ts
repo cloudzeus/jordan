@@ -30,27 +30,27 @@ describe('callPdfNative μέσω OpenRouter', () => {
     net.fetchWithRetry.mockResolvedValueOnce(ok('{"a":1}'));
     const cfg = await resolveCfg();
     const r = await callPdfNative(cfg, 'SYSTEM', Buffer.from('%PDF-1.4 test'));
-    expect(r).toMatchObject({ content: '{"a":1}', tokens: 15, model: 'google/gemini-2.5-flash' });
+    expect(r).toMatchObject({ content: '{"a":1}', tokens: 15, model: 'google/gemini-3.8-flash' });
 
     const [url, init] = net.fetchWithRetry.mock.calls[0];
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(init.headers.Authorization).toBe('Bearer or-test');
     const body = JSON.parse(init.body);
-    expect(body.model).toBe('google/gemini-2.5-flash');
+    expect(body.model).toBe('google/gemini-3.8-flash');
     expect(body.plugins).toEqual([{ id: 'file-parser', pdf: { engine: 'native' } }]);
     const file = body.messages[1].content[0];
     expect(file.type).toBe('file');
     expect(file.file.file_data.startsWith('data:application/pdf;base64,')).toBe(true);
   });
 
-  it('το «HQ» (gemini-2.5-pro) γίνεται google/gemini-2.5-pro· σε αποτυχία πάει στο εφεδρικό', async () => {
+  it('το «HQ» (gemini-3.1-pro-preview) γίνεται google/gemini-3.1-pro-preview· σε αποτυχία πάει στο εφεδρικό', async () => {
     net.fetchWithRetry
       .mockResolvedValueOnce({ ok: false, status: 503, text: async () => 'overloaded' })
       .mockResolvedValueOnce(ok('{"b":2}'));
     const cfg = await resolveCfg();
-    const r = await callPdfNative(cfg, 'SYSTEM', Buffer.from('%PDF'), 'gemini-2.5-pro');
+    const r = await callPdfNative(cfg, 'SYSTEM', Buffer.from('%PDF'), 'gemini-3.1-pro-preview');
     const models = net.fetchWithRetry.mock.calls.map((c) => JSON.parse(c[1].body).model);
-    expect(models[0]).toBe('google/gemini-2.5-pro');
+    expect(models[0]).toBe('google/gemini-3.1-pro-preview');
     expect(models[1]).toMatch(/^google\//);
     expect(r.content).toBe('{"b":2}');
   });
@@ -65,9 +65,9 @@ describe('OpenRouter χωρίς credits → Google Gemini', () => {
     });
     const cfg = await resolveCfg();
     const r = await callPdfNative(cfg, 'SYSTEM', Buffer.from('%PDF'));
-    expect(r).toMatchObject({ content: '{"c":3}', model: 'gemini-2.5-flash' });
+    expect(r).toMatchObject({ content: '{"c":3}', model: 'gemini-3.8-flash' });
     const urls = net.fetchWithRetry.mock.calls.map((c) => String(c[0]));
     expect(urls.filter((u) => u.includes('openrouter.ai')).length).toBe(3); // όλα τα μοντέλα του πρώτου παρόχου
-    expect(urls.at(-1)).toContain('generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    expect(urls.at(-1)).toContain('generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
   });
 });

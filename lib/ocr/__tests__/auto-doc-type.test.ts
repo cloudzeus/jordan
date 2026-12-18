@@ -128,7 +128,7 @@ describe('«Αυτόματα» — extractDocument', () => {
     expect(res.document.totals.total).toBeNull();
     // Η προβολή που διαβάζει η καρτέλα έχει τα κλειδιά του ελεύθερου κειμένου.
     expect(res.data.title).toBe('Αίτηση χορήγησης βεβαίωσης');
-    // ΜΙΑ κλήση: κανένα δεύτερο πέρασμα με gemini-2.5-pro.
+    // ΜΙΑ κλήση: κανένα δεύτερο πέρασμα με το ισχυρό μοντέλο.
     expect(net.fetchWithRetry).toHaveBeenCalledTimes(1);
   });
 
@@ -137,7 +137,7 @@ describe('«Αυτόματα» — extractDocument', () => {
     await run('auto');
     expect(net.fetchWithRetry).toHaveBeenCalledTimes(2);
     const models = net.fetchWithRetry.mock.calls.map((c) => JSON.parse(String(c[1]?.body)).model);
-    expect(models[1]).toBe('gemini-2.5-pro');
+    expect(models[1]).toBe('gemini-3.1-pro-preview');
   });
 
   it('το ρητό «ελεύθερο κείμενο» παραμένει general ό,τι κι αν απαντήσει το μοντέλο', async () => {

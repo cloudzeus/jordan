@@ -4,7 +4,9 @@
 // Επιβεβαιωμένο ζωντανά (2026-10-18):
 //  - `openrouter/auto` δρομολογεί κάθε ερώτημα σε κατάλληλο μοντέλο και υποστηρίζει tool calling·
 //  - `/embeddings` με `openai/text-embedding-3-small` → 1536 διαστάσεις (pgvector)·
-//  - `input_audio` (webm/mp4/wav/mp3/ogg) σε `google/gemini-2.5-flash` → ελληνική μεταγραφή ~2s.
+//  - `input_audio` (webm/mp4/wav/mp3/ogg) → ελληνική μεταγραφή ~2s.
+// 18/12/2026: το `google/gemini-2.5-flash` αποσύρθηκε από το OpenRouter (404)· εφεδρικό μοντέλο και
+// μεταγραφή πήγαν σε `google/gemini-3.8-flash` (δοκιμή ζωντανά: tool calling ✓, ελληνική μεταγραφή ✓).
 // Κάθε κλήση γράφεται στο AiUsage (scope ASSISTANT) με το ΠΡΑΓΜΑΤΙΚΟ κόστος (`usage.cost`).
 import 'server-only';
 import { getSetting } from '@/lib/settings';
@@ -17,9 +19,9 @@ export { audioFormatOf, type AudioFormat } from './audio';
 const EMBEDDINGS_URL = 'https://openrouter.ai/api/v1/embeddings';
 export const EMBEDDING_DIMS = 1536;
 export const DEFAULT_CHAT_MODEL = 'openrouter/auto';
-export const DEFAULT_FALLBACK_MODEL = 'google/gemini-2.5-flash';
+export const DEFAULT_FALLBACK_MODEL = 'google/gemini-3.8-flash';
 export const DEFAULT_EMBEDDING_MODEL = 'openai/text-embedding-3-small';
-export const DEFAULT_STT_MODEL = 'google/gemini-2.5-flash';
+export const DEFAULT_STT_MODEL = 'google/gemini-3.8-flash';
 
 export class AssistantConfigError extends Error {}
 

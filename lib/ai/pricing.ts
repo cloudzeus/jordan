@@ -26,6 +26,10 @@ const PRICING: Record<string, PricingEntry> = {
   'gemini-3-flash-preview':   { inputPerMTokens: 0.40, outputPerMTokens: 3.00 },
   'gemini-3-pro-preview':     { inputPerMTokens: 1.50, outputPerMTokens: 12.00 },
   'gemini-3.5-flash':         { inputPerMTokens: 0.45, outputPerMTokens: 3.50 },
+  // Τιμές OpenRouter, 18/12/2026.
+  'gemini-3.1-flash-lite':    { inputPerMTokens: 0.25, outputPerMTokens: 1.50 },
+  'gemini-3.1-pro-preview':   { inputPerMTokens: 2.00, outputPerMTokens: 12.00 },
+  'gemini-3.8-flash':         { inputPerMTokens: 0.75, outputPerMTokens: 3.75 },
 
   // OpenAI (reference)
   'gpt-4o-mini':  { inputPerMTokens: 0.15, outputPerMTokens: 0.60 },

@@ -28,8 +28,12 @@ const TARGET_MIN_WIDTH = 1600;
 // vision-path response, retry the call once with an upgraded model. Avoids the
 // 8× cost of always running the pro model while still catching difficult scans.
 const RETRY_MISSING_THRESHOLD = 2;
-/** The stronger vision model a hard read is retried with (also used by the template reader). */
-export const UPGRADED_VISION_MODEL = 'gemini-2.5-pro';
+/**
+ * The stronger vision model a hard read is retried with (also used by the template reader).
+ * 18/12/2026: το `gemini-2.5-pro` αποσύρθηκε από το OpenRouter (404). Το δωρεάν όριο του Google AI
+ * Studio δεν σερβίρει pro-preview (429), οπότε το «HQ» δουλεύει στον κύριο πάροχο (OpenRouter).
+ */
+export const UPGRADED_VISION_MODEL = 'gemini-3.1-pro-preview';
 
 /**
  * Preprocess a raster image to maximize OCR signal:

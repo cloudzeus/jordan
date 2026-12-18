@@ -1411,7 +1411,7 @@ export const openapiSpec = {
         summary: 'Επανεξαγωγή με higher-tier vision model',
         description:
           '**Απαιτεί `ocr.create`**. Χρήσιμο για θολά/χαμηλής αντίθεσης scans. Αναβαθμίζει προσωρινά το ' +
-          '`ai.visionModel` setting σε `gemini-2.5-pro`, ξανατρέχει extraction, αντικαθιστά τα invoice items. ' +
+          '`ai.visionModel` setting στο ισχυρό μοντέλο (`gemini-3.1-pro-preview`), ξανατρέχει extraction, αντικαθιστά τα invoice items. ' +
           'Χωρίς σώμα, ο τύπος είναι `auto` (το μοντέλο ξανα-αποφασίζει το είδος).',
         requestBody: {
           required: false,

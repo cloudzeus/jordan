@@ -19,8 +19,11 @@ export interface VisionEndpoint {
   fallbacks: string[];
 }
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
-const DEFAULT_FALLBACKS = 'gemini-2.0-flash,gemini-2.5-flash-lite';
+// 18/12/2026: το OpenRouter απέσυρε τα `google/gemini-2.5-flash` και `google/gemini-2.0-flash-001`
+// (404 «no provider serves this model anymore»). Τα παρακάτω δοκιμάστηκαν ζωντανά ΚΑΙ στους δύο
+// παρόχους (OpenRouter + Google AI Studio) με εικόνα.
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_FALLBACKS = 'gemini-3.1-flash-lite,gemini-2.5-flash-lite';
 
 /** Όλοι οι διαθέσιμοι πάροχοι, με τη σειρά που θα δοκιμαστούν. Ποτέ κενό. */
 export async function resolveVisionEndpoints(): Promise<VisionEndpoint[]> {

@@ -45,14 +45,14 @@ describe('resolveVisionEndpoint', () => {
     process.env.OPENROUTER_API_KEY = 'or-key';
     const { resolveVisionEndpoint } = await import('../vision-config');
     expect(await resolveVisionEndpoint()).toEqual({
-      url: OPENROUTER_URL, key: 'or-key', model: 'google/gemini-2.5-flash',
-      fallbacks: ['google/gemini-2.0-flash-001', 'google/gemini-2.5-flash-lite'],
+      url: OPENROUTER_URL, key: 'or-key', model: 'google/gemini-3.8-flash',
+      fallbacks: ['google/gemini-3.1-flash-lite', 'google/gemini-2.5-flash-lite'],
     });
   });
 
   it('χωρίς κλειδί OpenRouter: Google AI Studio όπως πριν', async () => {
     const { resolveVisionEndpoint } = await import('../vision-config');
-    expect(await resolveVisionEndpoint()).toMatchObject({ url: GEMINI_OPENAI_URL, key: 'g-key', model: 'gemini-2.5-flash' });
+    expect(await resolveVisionEndpoint()).toMatchObject({ url: GEMINI_OPENAI_URL, key: 'g-key', model: 'gemini-3.8-flash' });
   });
 
   it('ρητό URL υπερισχύει· ποτέ κλειδί Google προς OpenRouter', async () => {
@@ -74,8 +74,8 @@ describe('πολλοί πάροχοι: προτεραιότητα OpenRouter, ε
     const { resolveVisionEndpoints } = await import('../vision-config');
     const list = await resolveVisionEndpoints();
     expect(list.map((e) => [e.url, e.key, e.model])).toEqual([
-      [OPENROUTER_URL, 'or-key', 'google/gemini-2.5-flash'],
-      [GEMINI_OPENAI_URL, 'g-key', 'gemini-2.5-flash'],
+      [OPENROUTER_URL, 'or-key', 'google/gemini-3.8-flash'],
+      [GEMINI_OPENAI_URL, 'g-key', 'gemini-3.8-flash'],
     ]);
   });
 

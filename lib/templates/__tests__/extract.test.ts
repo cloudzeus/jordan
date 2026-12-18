@@ -14,7 +14,7 @@ vi.mock('../vision', () => ({
   readCropValueLocated: (...a: unknown[]) => readLocated(...a),
 }));
 // The retry asks for the upgraded model by name; the real module is a heavy server import.
-vi.mock('@/lib/ocr/extract', () => ({ UPGRADED_VISION_MODEL: 'gemini-2.5-pro' }));
+vi.mock('@/lib/ocr/extract', () => ({ UPGRADED_VISION_MODEL: 'gemini-3.1-pro-preview' }));
 vi.mock('@/lib/ocr/rasterize', () => ({
   isPdfBuffer: (b: Buffer) => b.subarray(0, 4).toString() === '%PDF',
   renderPage: vi.fn(async () => Buffer.from('page-png')),
@@ -172,7 +172,7 @@ describe('typed reading and the one-shot retry', () => {
 
     expect(readValue).toHaveBeenCalledTimes(2);
     expect(readValue.mock.calls[0][0].model).toBeUndefined();
-    expect(readValue.mock.calls[1][0].model).toBe('gemini-2.5-pro');
+    expect(readValue.mock.calls[1][0].model).toBe('gemini-3.1-pro-preview');
     // The retry crop is cut with MORE padding than the first one.
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(prepare.mock.calls[0][2]).toBeUndefined();
