@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { TagChip } from '@/components/ui/tag-chip';
 import { syncErrorMessage } from '@/lib/softone-sync/sync-error';
 
 export type TraderRecord = {
@@ -69,24 +70,10 @@ const MAIN_ROLES: ContactRole[] = ['customer', 'supplier', 'prospect', 'partner'
 const RARE = { label: 'Λοιπά SoftOne', one: 'Λοιπά', color: '#5C5C5C', soft: '#F3F2F1' };
 type Filter = ContactRole | 'rare';
 
-/**
- * Chip ρόλου: απαλό φόντο, κείμενο και τρίχα στο χρώμα του ρόλου, pill. Σε 430 γραμμές το
- * συμπαγές χρώμα γινόταν θόρυβος — εδώ το χρώμα λέει τον ρόλο χωρίς να κλέβει την επωνυμία.
- */
+/** Chip ρόλου — η κοινή γλώσσα chip της εφαρμογής (βλ. components/ui/tag-chip). */
 function RoleChip({ role, onClick }: { role: ContactRole; onClick?: () => void }) {
   const m = ROLE_META[role];
-  return (
-    <button
-      type="button" onClick={onClick} title={onClick ? `Μόνο ${m.label}` : undefined}
-      className={cn(
-        'inline-flex items-center rounded-full border px-1.5 py-px text-(length:--fs-9) font-semibold uppercase tracking-[0.06em]',
-        onClick && 'cursor-pointer hover:brightness-95',
-      )}
-      style={{ backgroundColor: m.soft, color: m.ink, borderColor: `${m.color}40` }}
-    >
-      {m.one}
-    </button>
-  );
+  return <TagChip color={m.color} onClick={onClick} title={onClick ? `Μόνο ${m.label}` : undefined}>{m.one}</TagChip>;
 }
 /**
  * Μαζικές ενέργειες. Όλες δουλεύουν πάνω στις γραμμές που έχει ήδη ο πίνακας — καμία κλήση στο
@@ -351,12 +338,7 @@ export function TradersView({
         cell: ({ row }) => row.original.code
           ? <span className="font-mono text-(length:--fs-12) tabular-nums text-muted-foreground">{row.original.code}</span>
           : (
-            <span
-              className="inline-flex items-center rounded-full border border-dashed border-border bg-muted/40 px-1.5 py-px text-(length:--fs-9) font-semibold uppercase tracking-[0.06em] text-muted-foreground"
-              title="Τοπική εγγραφή — δεν έχει καρτέλα στο SoftOne"
-            >
-              Χωρίς καρτέλα
-            </span>
+            <TagChip color="#5C5C5C" dashed title="Τοπική εγγραφή — δεν έχει καρτέλα στο SoftOne">Χωρίς καρτέλα</TagChip>
           ),
       },
       {

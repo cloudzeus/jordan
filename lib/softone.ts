@@ -1021,12 +1021,13 @@ export async function softoneFetchItems(): Promise<ItemRow[]> {
 
 /**
  * Είδη/υπηρεσίες με επιπλέον φίλτρο (π.χ. UPDDATE/INSDATE για τον αυξητικό συγχρονισμό).
- * ΜΟΝΟ ενεργά (ISACTIVE=1): ο καθρέφτης δεν κρατά ανενεργές εγγραφές. Όταν ένα είδος
- * αδρανοποιηθεί στο SoftOne, ο αυξητικός συγχρονισμός δεν το βλέπει πια — φεύγει από τον
- * καθρέφτη στον επόμενο ΠΛΗΡΗ συγχρονισμό (mirror-reconcile), όχι νωρίτερα.
+ *
+ * ΚΑΙ ΤΑ ΑΝΕΝΕΡΓΑ: ο καθρέφτης κρατά την κατάσταση στο `isActive` αντί να πετά τη γραμμή, ώστε
+ * η λίστα ειδών να μπορεί να δείξει τα αδρανοποιημένα όταν το ζητήσει ο χρήστης. Μια εγγραφή
+ * που αδρανοποιείται στο SoftOne έτσι ενημερώνεται κανονικά, αντί να εξαφανίζεται σιωπηλά.
  */
 export async function softoneFetchItemsWhere(extra = ''): Promise<ItemRow[]> {
-  const rows = await softoneGetTable('MTRL', MTRL_FIELDS, 'SODTYPE IN (51,52) AND ISACTIVE=1' + (extra ? ` AND (${extra})` : ''));
+  const rows = await softoneGetTable('MTRL', MTRL_FIELDS, 'SODTYPE IN (51,52)' + (extra ? ` AND (${extra})` : ''));
   return rows.map(mapItem).filter((r) => Number.isFinite(r.mtrl));
 }
 
@@ -1039,7 +1040,7 @@ export async function softoneFetchItemsChanged(afterMtrl: number, sinceIso: stri
   const parts = [`MTRL > ${Math.max(0, Math.floor(afterMtrl))}`];
   const since = sinceIso && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(sinceIso) ? sinceIso : null;
   if (since) parts.push(`UPDDATE >= CONVERT(datetime,'${since}',126)`);
-  const rows = await softoneGetTable('MTRL', MTRL_FIELDS, `SODTYPE IN (51,52) AND ISACTIVE=1 AND (${parts.join(' OR ')})`);
+  const rows = await softoneGetTable('MTRL', MTRL_FIELDS, `SODTYPE IN (51,52) AND (${parts.join(' OR ')})`);
   return rows.map(mapItem).filter((r) => Number.isFinite(r.mtrl));
 }
 

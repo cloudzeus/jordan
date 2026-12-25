@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ItemMediaPanel, StockStrip } from '@/components/admin/item-media/item-media-panel';
 import type { ItemPurchases, PurchaseLine } from '@/lib/item-purchases';
+import { ExpandableDocRow } from '@/components/admin/document-expand';
+import { TagChip } from '@/components/ui/tag-chip';
 import type { PurchaseKind } from '@/lib/purchase-kinds';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
@@ -203,6 +205,7 @@ function PurchasesTab({ mtrl }: { mtrl: number }) {
           <table className="w-full border-collapse">
             <thead className="border-b border-border bg-muted/40">
               <tr>
+                <th scope="col" className={cn(TH, 'w-7')}><span className="sr-only">Άνοιγμα</span></th>
                 <th scope="col" className={TH}>Ημ/νία</th>
                 <th scope="col" className={TH}>Παραστατικό</th>
                 <th scope="col" className={cn(TH, 'hidden md:table-cell')}>Προμηθευτής</th>
@@ -217,12 +220,16 @@ function PurchasesTab({ mtrl }: { mtrl: number }) {
                 const tone = KIND_TONE[l.kind];
                 const counts = l.kind === 'invoice' || l.kind === 'credit';
                 return (
-                  <tr key={`${l.findoc}-${i}`} className={cn('border-t border-border/60 transition-colors duration-150 hover:bg-muted/30', (!counts || l.cancelled) && 'text-muted-foreground')}>
-                    <td className={cn(TD, 'tabular-nums whitespace-nowrap')} style={{ boxShadow: `inset 3px 0 0 ${tone}` }}>{fmtDate(l.date)}</td>
+                  <ExpandableDocRow
+                    key={`${l.findoc}-${i}`} findoc={l.findoc} fincode={l.fincode} colSpan={8}
+                    className={cn('border-t border-border/60 transition-colors duration-150 hover:bg-muted/30', (!counts || l.cancelled) && 'text-muted-foreground')}
+                    style={{ boxShadow: `inset 3px 0 0 ${tone}` }}
+                  >
+                    <td className={cn(TD, 'tabular-nums whitespace-nowrap')}>{fmtDate(l.date)}</td>
                     <td className={TD}>
                       <span className={cn('font-mono font-medium whitespace-nowrap', l.cancelled ? 'line-through' : counts && 'text-foreground')}>{l.fincode}</span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1">
-                        <span className="rounded-sm px-1 text-(length:--fs-10) font-semibold" style={{ color: tone, backgroundColor: soft(tone, 12) }}>{l.kindLabel}</span>
+                        <TagChip color={tone}>{l.kindLabel}</TagChip>
                         {l.cancelled && <span className="inline-flex items-center gap-0.5 rounded-sm bg-muted px-1 text-(length:--fs-10)"><FiSlash className="size-3" aria-hidden /> Ακυρωμένο</span>}
                         <span className="text-(length:--fs-10) text-muted-foreground">{l.seriesName ?? `Σειρά ${l.series}`}</span>
                       </span>
@@ -233,7 +240,7 @@ function PurchasesTab({ mtrl }: { mtrl: number }) {
                     <td className={cn(TD, NUM)}>{qtyFmt.format(l.kind === 'credit' ? -l.qty : l.qty)}</td>
                     <td className={cn(TD, NUM, 'hidden sm:table-cell')}>{eur.format(l.unitCost)}</td>
                     <td className={cn(TD, NUM, counts && !l.cancelled && 'font-semibold text-foreground')}>{eur.format(l.kind === 'credit' ? -l.value : l.value)}</td>
-                  </tr>
+                  </ExpandableDocRow>
                 );
               })}
             </tbody>
@@ -382,6 +389,7 @@ function PricesTab({ mtrl }: { mtrl: number }) {
         <table className="w-full border-collapse">
           <thead className="border-b border-border bg-muted/40">
             <tr>
+              <th scope="col" className={cn(TH, 'w-7')}><span className="sr-only">Άνοιγμα</span></th>
               <th scope="col" className={TH}>Ημ/νία</th>
               <th scope="col" className={TH}>Παραστατικό</th>
               <th scope="col" className={cn(TH, 'hidden md:table-cell')}>Προμηθευτής</th>
@@ -395,17 +403,21 @@ function PricesTab({ mtrl }: { mtrl: number }) {
               const ch = pct(l.unitCost, recent[i + 1]?.unitCost ?? null);
               const tone = KIND_TONE[l.kind];
               return (
-                <tr key={`${l.findoc}-${i}`} className="border-t border-border/60 transition-colors duration-150 hover:bg-muted/30">
-                  <td className={cn(TD, 'tabular-nums whitespace-nowrap')} style={{ boxShadow: `inset 3px 0 0 ${tone}` }}>{fmtDate(l.date)}</td>
+                <ExpandableDocRow
+                  key={`${l.findoc}-${i}`} findoc={l.findoc} fincode={l.fincode} colSpan={7}
+                  className="border-t border-border/60 transition-colors duration-150 hover:bg-muted/30"
+                  style={{ boxShadow: `inset 3px 0 0 ${tone}` }}
+                >
+                  <td className={cn(TD, 'tabular-nums whitespace-nowrap')}>{fmtDate(l.date)}</td>
                   <td className={TD}>
                     <span className="font-mono font-medium whitespace-nowrap text-foreground">{l.fincode}</span>
-                    <span className="ml-1.5 rounded-sm px-1 text-(length:--fs-10) font-semibold" style={{ color: tone, backgroundColor: soft(tone, 12) }}>{l.kindLabel}</span>
+                    <TagChip color={tone} className="ml-1.5 align-middle">{l.kindLabel}</TagChip>
                   </td>
                   <td className={cn(TD, 'hidden md:table-cell')}>{l.supplier ?? '—'}</td>
                   <td className={cn(TD, NUM)}>{qtyFmt.format(l.qty)}{unit}</td>
                   <td className={cn(TD, NUM, 'font-semibold text-foreground')}>{eur.format(l.unitCost)}</td>
                   <td className={cn(TD, NUM)}>{ch == null ? <span className="text-muted-foreground/50">—</span> : <span className={ch > 0 ? 'text-rose-600' : ch < 0 ? 'text-emerald-700' : 'text-muted-foreground'}>{pctFmt(ch)}</span>}</td>
-                </tr>
+                </ExpandableDocRow>
               );
             })}
           </tbody>

@@ -13,6 +13,8 @@ import { ItemExpandPanel } from '@/components/admin/item-expand-panel';
 import { InstallGuideDialog } from '@/components/admin/item-media/install-guide-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { TagChip } from '@/components/ui/tag-chip';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,17 +51,14 @@ export type ItemRecord = {
 
 /** Μικρό badge ομάδας: χρώμα του κλάδου· διακεκομμένο περίγραμμα όσο είναι μόνο πρόταση. */
 function GroupBadge({ g }: { g: ItemGroupTag }) {
-  const color = itemGroupColor(g.key);
   const applied = g.status === 'APPLIED';
   return (
-    <span
+    <TagChip
+      color={itemGroupColor(g.key)} strong={applied} dashed={!applied}
       title={`${g.path}${applied ? '' : ' · πρόταση (δεν έχει περάσει στο SoftOne)'}${g.review ? ' · θέλει έλεγχο' : ''}`}
-      className={cn('inline-flex max-w-full items-center gap-1 truncate rounded-full border px-1.5 py-px text-(length:--fs-10) font-medium leading-tight', !applied && 'border-dashed')}
-      style={{ color, borderColor: `color-mix(in srgb, ${color} 45%, transparent)`, background: `color-mix(in srgb, ${color} ${applied ? 14 : 7}%, transparent)` }}
     >
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />
-      <span className="truncate">{g.name}</span>
-    </span>
+      {g.name}
+    </TagChip>
   );
 }
 
@@ -355,9 +354,15 @@ export function ItemsTableClient({
   const [busy, setBusy] = React.useState(false);
   // Φίλτρο κατηγοριών (multi-select): φύλλα του δέντρου ομάδων + «Χωρίς κατηγορία».
   const [groupFilter, setGroupFilter] = React.useState<string[]>([]);
+  /** Τα αδρανοποιημένα μένουν έξω: είναι ιστορικό, όχι δουλειά της ημέρας. */
+  const [showInactive, setShowInactive] = React.useState(false);
   const kind = variant === 'services' ? 'service' : 'item';
   const groupOptions = React.useMemo<MultiGroup[]>(() => itemGroupFilterOptions(rows, kind), [rows, kind]);
-  const shownRows = React.useMemo(() => filterByItemGroups(rows, groupFilter), [rows, groupFilter]);
+  const inactiveCount = React.useMemo(() => rows.filter((r) => r.isActive === false).length, [rows]);
+  const shownRows = React.useMemo(() => {
+    const byGroup = filterByItemGroups(rows, groupFilter);
+    return showInactive ? byGroup : byGroup.filter((r) => r.isActive !== false);
+  }, [rows, groupFilter, showInactive]);
 
   const sync = async () => {
     setBusy(true);
@@ -394,7 +399,7 @@ export function ItemsTableClient({
           <div className="min-w-0">
             <div className="font-medium text-foreground text-(length:--fs-12) truncate">
               {row.original.name || '—'}
-              {row.original.isActive === false && <span className="ml-1.5 rounded bg-muted px-1.5 py-px text-(length:--fs-10) font-semibold text-muted-foreground">ανενεργό</span>}
+              {row.original.isActive === false && <TagChip color="#5C5C5C" dashed className="ml-1.5 align-middle">Ανενεργό</TagChip>}
             </div>
             {row.original.name2 && <div className="text-(length:--fs-10) text-muted-foreground truncate">{row.original.name2}</div>}
             {row.original.group && <div className="mt-0.5 flex min-w-0"><GroupBadge g={row.original.group} /></div>}
@@ -473,6 +478,12 @@ export function ItemsTableClient({
         <span className="text-(length:--fs-12) tabular-nums text-muted-foreground">
           {shownRows.length.toLocaleString('el-GR')} από {rows.length.toLocaleString('el-GR')}
         </span>
+      )}
+      {inactiveCount > 0 && (
+        <label className="flex cursor-pointer items-center gap-1.5 text-(length:--fs-12) text-muted-foreground">
+          <Checkbox checked={showInactive} onCheckedChange={(v) => setShowInactive(!!v)} aria-label="Εμφάνιση και των ανενεργών" />
+          Και τα ανενεργά <span className="tabular-nums">({inactiveCount.toLocaleString('el-GR')})</span>
+        </label>
       )}
       {canManage && (
         <Button variant="secondary" size="sm" onClick={sync} disabled={busy} title="Συγχρονισμός ειδών και υπολοίπων από SoftOne">
