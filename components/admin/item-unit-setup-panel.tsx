@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormSection, FormSelect, RowHint, fieldCls } from '@/components/admin/form-kit';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { inferUnitVisual, UnitThumb, type UnitVisualKind } from '@/components/admin/unit-visual';
 import {
   checkUnitSetup, containerPalletSqmPreset, describeChain, UNIT_SLOT_HELP, type UnitIssue, type UnitSetup,
@@ -72,11 +73,19 @@ function SlotRow({
   return (
     <div className={cn('rounded-md border bg-card px-3 py-2', bad ? 'border-destructive/40' : 'border-border')}>
       <div className="grid grid-cols-12 items-center gap-x-3 gap-y-1.5">
-        <div className="col-span-12 sm:col-span-4">
-          <div className="text-(length:--fs-12) font-semibold">{title}</div>
-          <p className="text-(length:--fs-11) leading-snug text-muted-foreground">{help}</p>
+        {/* Η εξήγηση ζει σε tooltip: η γραμμή μένει μία, το κείμενο παραμένει διαθέσιμο. */}
+        <div className="col-span-12 flex items-center gap-1.5 sm:col-span-3">
+          <span className="text-(length:--fs-12) font-semibold">{title}</span>
+          <TooltipProvider delayDuration={150}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" aria-label={`Τι είναι: ${title}`} className="grid size-4 shrink-0 cursor-help place-items-center rounded-full border border-border text-(length:--fs-10) text-muted-foreground hover:border-foreground hover:text-foreground">i</button>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-72 text-(length:--fs-11) leading-snug">{help}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
-        <div className="col-span-12 flex items-center gap-2 sm:col-span-3">
+        <div className="col-span-12 flex items-center gap-2 sm:col-span-4">
           {visual ? <UnitThumb kind={visual} size={36} /> : <span className="size-9 shrink-0 rounded-md border border-dashed border-border" aria-hidden />}
           <FormSelect
             id={`${idPrefix}-unit`} ariaLabel={title} disabled={locked}

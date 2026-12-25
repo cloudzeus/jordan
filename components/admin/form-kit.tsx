@@ -63,7 +63,7 @@ export function Field({ label, required, htmlFor, className, children, error }: 
 }) {
   return (
     <div className={cn('grid min-w-0 content-start gap-1', className)}>
-      <label htmlFor={htmlFor} className="truncate text-(length:--fs-11) font-medium text-muted-foreground">
+      <label htmlFor={htmlFor} className="truncate text-(length:--fs-12) font-medium text-muted-foreground">
         {label}{required && <span className="text-destructive"> *</span>}
       </label>
       {children}
@@ -72,8 +72,12 @@ export function Field({ label, required, htmlFor, className, children, error }: 
   );
 }
 
-/** Ίδιο ύψος/μέγεθος για κάθε input των φορμών. */
-export const fieldCls = 'h-8 text-(length:--fs-13)';
+/**
+ * Ίδιο ύψος/μέγεθος για κάθε input των φορμών.
+ * Το `md:` είναι απαραίτητο: το shadcn Input έχει `text-base md:text-sm` στη βάση του και από τα 768px
+ * και πάνω νικούσε το token — τα πεδία έβγαιναν 12,5px ενώ τα select/textarea 11,6px.
+ */
+export const fieldCls = 'h-8 text-(length:--fs-13) md:text-(length:--fs-13)';
 
 /** Βοήθεια κάτω από μια ΣΕΙΡΑ πεδίων (όχι μέσα στη στήλη — δεν σπάει τη στοίχιση). */
 export function RowHint({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 'muted' | 'warn' | 'bad' | 'ok' }) {

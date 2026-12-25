@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { attributeKey, type Research, type Suggestion } from '@/lib/item-web/core';
 import { remarksText, softonePlan, type NumberField, type Opt } from '@/lib/item-web/softone-map';
-import type { ItemRecord } from './items-table-client';
 
 type Choice = Suggestion & { selected: boolean };
 /** Η ζωντανή καρτέλα SoftOne + τα μητρώα — ό,τι χρειάζεται για αναζήτηση με μάρκα/κατασκευαστή και εγγραφή πίσω. */
@@ -19,7 +18,10 @@ type Card = {
 };
 const nameOf = (options: Opt[], id: string | null) => options.find((o) => o.id === id)?.name ?? '';
 
-export function ItemWebResearchDialog({ row, onClose, onSaved }: { row: ItemRecord; onClose: () => void; onSaved: () => void }) {
+/** Όσα χρειάζεται πραγματικά από την καρτέλα — έτσι το ανοίγει και ο πίνακας και το modal επεξεργασίας. */
+type ResearchRow = { mtrl: number; code: string; name: string; code1: string | null; code2: string | null };
+
+export function ItemWebResearchDialog({ row, onClose, onSaved }: { row: ResearchRow; onClose: () => void; onSaved: () => void }) {
   const [query, setQuery] = useState([row.name, row.code1, row.code2].filter(Boolean).join(' ').slice(0, 500));
   const [card, setCard] = useState<Card | null>(null);
   const [skip, setSkip] = useState<string[]>([]);
