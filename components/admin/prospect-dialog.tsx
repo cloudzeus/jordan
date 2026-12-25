@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FormSection, RowHint, fieldCls } from '@/components/admin/form-kit';
+import { AadeLookupButton } from '@/components/aade/aade-lookup-button';
 import { prospectInput } from '@/lib/prospects-core';
 import { saveProspectAction } from '@/app/admin/prospects/actions';
 
@@ -81,17 +82,33 @@ export function ProspectDialog({ open, onOpenChange, initial, defaultName, onSav
                   <Field label="Τηλέφωνο" htmlFor="pr-phone" className="col-span-12 sm:col-span-5">
                     <Input id="pr-phone" type="tel" value={f.phone} onChange={set('phone')} className={fieldCls} autoComplete="tel" />
                   </Field>
-                  <Field label="ΑΦΜ" htmlFor="pr-afm" className="col-span-6 sm:col-span-3">
-                    <Input id="pr-afm" inputMode="numeric" value={f.afm} onChange={set('afm')} className={`${fieldCls} tabular-nums`} maxLength={20} />
+                  <Field label="ΑΦΜ" htmlFor="pr-afm" className="col-span-6 sm:col-span-4">
+                    <div className="flex gap-1.5">
+                      <Input id="pr-afm" inputMode="numeric" value={f.afm} onChange={set('afm')} className={`${fieldCls} min-w-0 flex-1 tabular-nums`} maxLength={20} />
+                      {/* Με το ΑΦΜ μόνο: επωνυμία, ΔΟΥ, έδρα και επάγγελμα έρχονται από το μητρώο της ΑΑΔΕ. */}
+                      <AadeLookupButton
+                        initialAfm={f.afm}
+                        onApply={({ mapped }) => setF((x) => ({
+                          ...x,
+                          afm: mapped.afm || x.afm,
+                          name: mapped.name || x.name,
+                          doy: mapped.doy ?? x.doy,
+                          profession: mapped.profession ?? x.profession,
+                          address: mapped.address ?? x.address,
+                          zip: mapped.zip ?? x.zip,
+                          city: mapped.city ?? x.city,
+                        }))}
+                      />
+                    </div>
                   </Field>
-                  <Field label="ΔΟΥ" htmlFor="pr-doy" className="col-span-6 sm:col-span-4">
+                  <Field label="ΔΟΥ" htmlFor="pr-doy" className="col-span-6 sm:col-span-3">
                     <Input id="pr-doy" value={f.doy} onChange={set('doy')} className={fieldCls} maxLength={64} />
                   </Field>
                   <Field label="Επάγγελμα" htmlFor="pr-prof" className="col-span-12 sm:col-span-5">
                     <Input id="pr-prof" value={f.profession} onChange={set('profession')} className={fieldCls} maxLength={64} />
                   </Field>
                 </div>
-                <RowHint>Με ΑΦΜ ή email ελέγχεται στην αποδοχή αν υπάρχει ήδη πελάτης στο SoftOne — τότε συνδέεται, δεν γίνεται διπλότυπο.</RowHint>
+                <RowHint>Γράψε το ΑΦΜ και πάτα την άντληση — τα υπόλοιπα έρχονται από την ΑΑΔΕ. Με ΑΦΜ ή email ελέγχεται στην αποδοχή αν υπάρχει ήδη πελάτης στο SoftOne — τότε συνδέεται, δεν γίνεται διπλότυπο.</RowHint>
               </FormSection>
               <FormSection tone="slate" icon={<FiMapPin />} title="Διεύθυνση τιμολόγησης">
                 <div className="grid grid-cols-12 gap-x-3 gap-y-2">

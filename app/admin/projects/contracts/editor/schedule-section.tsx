@@ -4,7 +4,7 @@
 // σε Gantt. Γεμίζει από template ή από τους χώρους της κάτοψης· με την ενεργοποίηση γίνεται Kanban/Gantt
 // του έργου. Οι αλλαγές αποθηκεύονται με την προσφορά.
 import * as React from 'react';
-import { FiCamera, FiCheck, FiChevronDown, FiEye, FiEyeOff, FiLayers, FiMoreVertical, FiPlus, FiTrash2 } from 'react-icons/fi';
+import { FiAlertTriangle, FiCamera, FiCheck, FiChevronDown, FiCloud, FiEye, FiEyeOff, FiLayers, FiMoreVertical, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { GanttChart } from '@/components/admin/project-tasks/gantt-chart';
 import { addWorkdays, durationLabel, schedule } from '@/lib/project-tasks-core';
+import { orderWorks } from '@/lib/contracts/areas-core';
 import type { PlanRoom } from '@/lib/floorplan/saved';
 import { cn } from '@/lib/utils';
 
@@ -88,6 +89,12 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
     onChange([...tasks, ...out]);
   };
 
+  // Η λίστα δείχνει τις εργασίες με τη σειρά που γίνονται (πρώτα όσες δεν περιμένουν τίποτα).
+  // Αν δύο περιμένουν η μία την άλλη, δεν υπάρχει σειρά: το λέμε και δείχνουμε τη σειρά εισαγωγής.
+  const ord = orderWorks(tasks.map((t) => ({ id: t.key, dependsOn: t.dependsOn })));
+  const byKey = new Map(tasks.map((t) => [t.key, t]));
+  const rows = ord.cycle ? tasks : ord.order.map((k) => byKey.get(k)!).filter(Boolean);
+
   const gantt = tasks.map((t) => {
     const r = sched.rows.get(t.key)!;
     return { id: t.key, name: t.name || '(χωρίς όνομα)', start: r.start, end: r.end, progress: 0, phase: 'TODO' as const, dependsOn: t.dependsOn, conflict: r.conflict, sub: t.roomId ? roomName.get(t.roomId) ?? null : null };
@@ -127,6 +134,12 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
         </div>
       )}
 
+      {ord.cycle && (
+        <p role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-(length:--fs-12) text-rose-900">
+          <FiAlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          Οι εργασίες περιμένουν η μία την άλλη σε κύκλο: {ord.cycle.map((k) => byKey.get(k)?.name || '—').join(' → ')}. Βγάλε μία εξάρτηση για να βγει σειρά.
+        </p>
+      )}
       {tasks.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-(length:--fs-13) text-muted-foreground">
           Δεν υπάρχουν εργασίες ακόμη. Φτιάξτε τις από τους χώρους, από ένα template ή μία-μία — φαίνονται αμέσως στο Gantt.
@@ -139,7 +152,7 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
             </div>
           )}
           {view === 'list' && <ul className="divide-y divide-border rounded-lg border border-border">
-            {tasks.map((t, i) => {
+            {rows.map((t, i) => {
               const r = sched.rows.get(t.key)!;
               const open = editing === t.key;
               return (
@@ -160,6 +173,17 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
                     <span className="shrink-0 whitespace-nowrap text-(length:--fs-11) tabular-nums text-muted-foreground" title={r.auto ? 'Υπολογίζεται από τις εξαρτήσεις / την έναρξη' : 'Σταθερή ημερομηνία'}>
                       {dayEl(r.start)} → {dayEl(r.end)}{r.conflict && <span className="block font-medium text-rose-800">πριν τελειώσουν τα προηγούμενα</span>}
                     </span>
+                    {t.weatherDependent && <FiCloud className="size-3.5 shrink-0 text-sky-600" aria-label="Θέλει καλό καιρό" />}
+                    {(t.wantedFrom || t.wantedTo) && (() => {
+                      // Το επιθυμητό διάστημα δεν δεσμεύει τον προγραμματισμό· όταν δεν συμπίπτουν, το λέμε.
+                      const outside = (t.wantedFrom && r.end < t.wantedFrom) || (t.wantedTo && r.start > t.wantedTo);
+                      return (
+                        <span className={cn('shrink-0 whitespace-nowrap rounded px-1.5 text-(length:--fs-11) tabular-nums', outside ? 'bg-amber-100 font-medium text-amber-900' : 'bg-muted text-muted-foreground')}
+                          title={outside ? 'Ο προγραμματισμός πέφτει εκτός του διαστήματος που θέλουμε' : 'Διάστημα που θέλουμε να γίνει'}>
+                          θέλουμε {t.wantedFrom ? dayEl(t.wantedFrom) : '…'}–{t.wantedTo ? dayEl(t.wantedTo) : '…'}
+                        </span>
+                      );
+                    })()}
                     {t.photoFileIds.length > 0 && <span className="inline-flex items-center gap-1 text-(length:--fs-11) text-muted-foreground" title="Φωτογραφίες"><FiCamera className="size-3.5" aria-hidden />{t.photoFileIds.length}</span>}
                     {noteFor?.(t)}
                     <span title={t.customerVisible ? 'Ορατή στον πελάτη' : 'Μόνο για εμάς'} className="inline-flex size-6 items-center justify-center text-muted-foreground">{t.customerVisible ? <FiEye className="size-3.5" aria-label="Ορατή στον πελάτη" /> : <FiEyeOff className="size-3.5" aria-label="Μόνο για εμάς" />}</span>
@@ -200,6 +224,18 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
                             ))}
                           </DropdownMenuContent>
                         </DropdownMenu>
+                        <label className="text-(length:--fs-11) text-muted-foreground">
+                          Θέλουμε από
+                          <Input type="date" value={t.wantedFrom ?? ''} onChange={(e) => set(t.key, { wantedFrom: e.target.value || null })} className="mt-0.5 h-9 w-36 text-(length:--fs-12)" />
+                        </label>
+                        <label className="text-(length:--fs-11) text-muted-foreground">
+                          έως
+                          <Input type="date" value={t.wantedTo ?? ''} onChange={(e) => set(t.key, { wantedTo: e.target.value || null })} className="mt-0.5 h-9 w-36 text-(length:--fs-12)" />
+                        </label>
+                        <label className="mt-4 flex h-9 cursor-pointer items-center gap-2 text-(length:--fs-12)">
+                          <input type="checkbox" checked={t.weatherDependent} onChange={(e) => set(t.key, { weatherDependent: e.target.checked })} className="size-3.5 cursor-pointer accent-sky-600" />
+                          <FiCloud className="size-3.5 text-sky-600" aria-hidden />Θέλει καλό καιρό
+                        </label>
                         {rooms.length > 0 && (
                           <label className="text-(length:--fs-11) text-muted-foreground">
                             Χώρος

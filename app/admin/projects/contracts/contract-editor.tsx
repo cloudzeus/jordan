@@ -8,7 +8,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  FiArrowDown, FiArrowUp, FiCheck, FiChevronDown, FiEdit3, FiFileText, FiLayers, FiLoader, FiMapPin, FiMessageSquare, FiMoreVertical,
+  FiArrowDown, FiArrowUp, FiCheck, FiChevronDown, FiFileText, FiLayers, FiLoader, FiMapPin, FiMessageSquare, FiMoreVertical,
   FiAlertTriangle, FiCheckCircle, FiCopy, FiScissors, FiShuffle, FiPackage, FiPlus, FiSave, FiSquare, FiTool, FiTrash2, FiUsers, FiX, FiZap,
 } from 'react-icons/fi';
 import { Button } from '@/components/ui/button';
@@ -204,7 +204,7 @@ function RowMenu({ label, children }: { label: string; children: React.ReactNode
 }
 
 // ── Editor ───────────────────────────────────────────────────────────────────────────────────────
-export function ContractEditor({ initial, staff, readOnly = false, customer = null, templates = [], today, notes = [] }: {
+export function ContractEditor({ initial, staff, readOnly = false, customer = null, templates = [], today, notes = [], rfpPanel = null }: {
   initial: ContractView | null; staff: Staff[]; readOnly?: boolean;
   /** Templates εργασιών για το χρονοδιάγραμμα. */
   templates?: TemplateOption[];
@@ -214,6 +214,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   notes?: NoteView[];
   /** Νέα προσφορά από το μενού του πελάτη ή του δυνητικού πελάτη: ο πελάτης ήδη επιλεγμένος. */
   customer?: { trdr: number | null; prospectId: number | null; name: string; email: string | null; phone: string | null } | null;
+  /** Τα αιτήματα προσφοράς συνεργείων (server component) — μπαίνουν στο βήμα του χρονοδιαγράμματος. */
+  rfpPanel?: React.ReactNode;
 }) {
   const router = useRouter();
   const [s, setS] = React.useState<State>(() => (initial ? fromView(initial)
@@ -819,14 +821,6 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               </div>
               {!crews && s.parties.length > 0 && <p role="alert" className="mt-1.5 text-(length:--fs-12) text-destructive">Ο τύπος «Μόνο προϊόν» δεν έχει συνεργεία — αφαιρέστε τα ή αλλάξτε τύπο.</p>}
             </fieldset>
-            <div className="space-y-1">
-              <Label className={lbl} htmlFor="c-email">Email πελάτη</Label>
-              <Input id="c-email" type="email" value={s.customerEmail ?? ''} onChange={(e) => up({ customerEmail: e.target.value || null })} className={field} disabled={ro} autoComplete="email" />
-            </div>
-            <div className="space-y-1">
-              <Label className={lbl} htmlFor="c-phone">Τηλέφωνο</Label>
-              <Input id="c-phone" type="tel" value={s.customerPhone ?? ''} onChange={(e) => up({ customerPhone: e.target.value || null })} className={field} disabled={ro} autoComplete="tel" />
-            </div>
             <div className="md:col-span-2">
               <span className={lbl}>Τοποθεσία εργοταξίου <span aria-hidden className="text-destructive">*</span></span>
               <div className={cn('mt-1.5 flex min-h-9 flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-1.5', hasSite ? 'border-border' : 'border-amber-400 bg-amber-50')}>
@@ -845,12 +839,32 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
                 </p>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 md:col-span-2 md:grid-cols-4">
-              <div className="space-y-1"><Label className={lbl} htmlFor="c-start">Έναρξη</Label><Input id="c-start" type="date" value={s.startDate ?? ''} onChange={(e) => up({ startDate: e.target.value || null })} className={field} disabled={ro} /></div>
-              <div className="space-y-1"><Label className={lbl} htmlFor="c-end">Λήξη</Label><Input id="c-end" type="date" value={s.endDate ?? ''} onChange={(e) => up({ endDate: e.target.value || null })} className={field} disabled={ro} /></div>
-              <div className="space-y-1"><Label className={lbl} htmlFor="c-valid">Ισχύς προσφοράς</Label><Input id="c-valid" type="date" value={s.validUntil ?? ''} onChange={(e) => up({ validUntil: e.target.value || null })} className={field} disabled={ro} /></div>
-              <div className="space-y-1"><Label className={lbl} htmlFor="c-vat">ΦΠΑ %</Label><NumInput id="c-vat" value={s.vatRate} onValue={(n) => up({ vatRate: n ?? 0 })} className={field} disabled={ro} /></div>
+            {/* Τι θα γίνει, με δικά σου λόγια — η αφετηρία κάθε προσφοράς· γράφεται ή υπαγορεύεται. */}
+            <div className="space-y-1 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className={lbl} htmlFor="c-summary">Τι θα γίνει — με δικά σου λόγια</Label>
+                {!ro && <MicButton onText={(txt) => up((p) => ({ summary: p.summary ? `${p.summary.trimEnd()}\n${txt}` : txt }))} />}
+              </div>
+              <textarea id="c-summary" value={s.summary} onChange={(e) => up({ summary: e.target.value })} disabled={ro}
+                placeholder="Γράψτε ή υπαγορεύστε τι θα γίνει: π.χ. Μπάνιο στον 2ο όροφο. Αφαίρεση παλιών πλακιδίων, αδιαβροχοποίηση ντουζιέρας, μάρμαρο Βόλακα 60x120 σε δάπεδο και τοίχους…"
+                className={textarea} />
             </div>
+            {/* Σπάνια πεδία: επικοινωνία, ημερομηνίες, ΦΠΑ — εκτός ματιού μέχρι να χρειαστούν. */}
+            <details className="md:col-span-2 rounded-lg border border-border">
+              <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-3 text-(length:--fs-12) font-medium hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+                <FiChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+                Περισσότερα
+                <span className="font-normal text-muted-foreground">επικοινωνία · ημερομηνίες · ΦΠΑ {s.vatRate}%</span>
+              </summary>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-3 pb-3 pt-1 md:grid-cols-4">
+                <div className="col-span-2 space-y-1"><Label className={lbl} htmlFor="c-email">Email πελάτη</Label><Input id="c-email" type="email" value={s.customerEmail ?? ''} onChange={(e) => up({ customerEmail: e.target.value || null })} className={field} disabled={ro} autoComplete="email" /></div>
+                <div className="col-span-2 space-y-1"><Label className={lbl} htmlFor="c-phone">Τηλέφωνο</Label><Input id="c-phone" type="tel" value={s.customerPhone ?? ''} onChange={(e) => up({ customerPhone: e.target.value || null })} className={field} disabled={ro} autoComplete="tel" /></div>
+                <div className="space-y-1"><Label className={lbl} htmlFor="c-start">Έναρξη</Label><Input id="c-start" type="date" value={s.startDate ?? ''} onChange={(e) => up({ startDate: e.target.value || null })} className={field} disabled={ro} /></div>
+                <div className="space-y-1"><Label className={lbl} htmlFor="c-end">Λήξη</Label><Input id="c-end" type="date" value={s.endDate ?? ''} onChange={(e) => up({ endDate: e.target.value || null })} className={field} disabled={ro} /></div>
+                <div className="space-y-1"><Label className={lbl} htmlFor="c-valid">Ισχύς προσφοράς</Label><Input id="c-valid" type="date" value={s.validUntil ?? ''} onChange={(e) => up({ validUntil: e.target.value || null })} className={field} disabled={ro} /></div>
+                <div className="space-y-1"><Label className={lbl} htmlFor="c-vat">ΦΠΑ %</Label><NumInput id="c-vat" value={s.vatRate} onValue={(n) => up({ vatRate: n ?? 0 })} className={field} disabled={ro} /></div>
+              </div>
+            </details>
           </div>
         </Section>
         </div>
@@ -1018,20 +1032,11 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
                 {s.rooms.some((r) => r.wallsM2 > 0) && <> · <b className="tabular-nums">{m2(s.rooms.reduce((a, r) => a + r.wallsM2, 0))}</b> τοίχοι</>}
               </span>
               {!ro && !/Χώροι από την κάτοψη/.test(s.summary) && (
-                <button type="button" onClick={insertRooms} className="min-h-8 cursor-pointer font-medium text-primary hover:underline">Προσθήκη στις σημειώσεις</button>
+                <button type="button" onClick={insertRooms} className="min-h-8 cursor-pointer font-medium text-primary hover:underline">Προσθήκη στην περιγραφή του βήματος 1</button>
               )}
             </div>
           )}
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className={lbl} htmlFor="c-summary">Σημειώσεις (εσωτερικές)</Label>
-                {!ro && <MicButton onText={(txt) => up((p) => ({ summary: p.summary ? `${p.summary.trimEnd()}\n${txt}` : txt }))} />}
-              </div>
-              <textarea id="c-summary" value={s.summary} onChange={(e) => up({ summary: e.target.value })} disabled={ro}
-                placeholder="Γράψτε ή υπαγορεύστε τι θα γίνει: π.χ. Μπάνιο στον 2ο όροφο. Αφαίρεση παλιών πλακιδίων, αδιαβροχοποίηση ντουζιέρας, μάρμαρο Βόλακα 60x120 σε δάπεδο και τοίχους…"
-                className={textarea} />
-            </div>
+          <div className="grid gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className={lbl} htmlFor="c-ctext">Κείμενο για τον πελάτη</Label>
@@ -1104,6 +1109,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           <ScheduleSection tasks={s.tasks} rooms={s.rooms} start={s.startDate} today={today} templates={templates} readOnly={ro} onChange={(tasks) => up({ tasks })}
             noteFor={(t) => noteBtn('TASK', savedTasks.has(t.key) ? t.key : null, `Εργασία: ${t.name || '—'}`)} />
         </Section>
+        {/* Τα αιτήματα προς τα συνεργεία ζουν εδώ: ίδιο βήμα με τον χρόνο — ποιος, πότε, με πόσα. */}
+        {rfpPanel}
 
         </div>
         <div className={stepGroupCls('c-crews')}>

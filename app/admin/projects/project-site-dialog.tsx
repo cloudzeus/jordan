@@ -45,6 +45,8 @@ export function ProjectSiteDialog({ prjc, projectLabel, open, onOpenChange, valu
   const map = React.useRef<LMap | null>(null);
   const marker = React.useRef<Marker | null>(null);
   const siteRef = React.useRef<Site | null>(null);
+  /** Η τελευταία διεύθυνση που ρωτήθηκε — ώστε να μη ρωτιέται ξανά η ίδια (ούτε η αποθηκευμένη). */
+  const lastQ = React.useRef('');
   React.useEffect(() => { siteRef.current = site; });
 
   // Επαναφορά στο άνοιγμα (adjust-state-while-rendering)· σε ελεγχόμενη χρήση η θέση έρχεται από το value.
@@ -69,10 +71,24 @@ export function ProjectSiteDialog({ prjc, projectLabel, open, onOpenChange, valu
       setExisting(!!s);
       setSite(s ? { ...s, source: (s.source as Site['source'] | null) ?? 'geocode', precision: s.precision as SitePrecision | null } : null);
       setQ(s ? siteLine(s) : '');
+      lastQ.current = s ? siteLine(s) : '';
       setLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, prjc]);
+
+  // Προτάσεις ΚΑΘΩΣ πληκτρολογείς: ίδιος geocoder, αλλά η πινέζα δεν κουνιέται μόνη της — ο χρήστης
+  // διαλέγει ποια διεύθυνση είναι η σωστή (ή κάνει κλικ στον χάρτη).
+  React.useEffect(() => {
+    const v = q.trim();
+    // Ούτε η διεύθυνση που ήδη δείχνει η πινέζα, ούτε η ίδια ερώτηση δύο φορές.
+    if (!loaded || busy || v.length < 6 || v === lastQ.current || (site && v === siteLine(site))) return;
+    const t = setTimeout(() => {
+      lastQ.current = v;
+      void geocodeSiteAction(v).then((r) => { if (r?.ok && r.data.length) setCandidates(r.data); }).catch(() => null);
+    }, 700);
+    return () => clearTimeout(t);
+  }, [q, loaded, busy, site]);
 
   const reverse = React.useCallback(async (lat: number, lng: number) => {
     setBusy('reverse'); setError(null);
@@ -174,7 +190,7 @@ export function ProjectSiteDialog({ prjc, projectLabel, open, onOpenChange, valu
         <DialogHeader className="px-5 pt-4 pb-3">
           <DialogTitle className="text-(length:--fs-16)">Τοποθεσία έργου</DialogTitle>
           <DialogDescription className="text-(length:--fs-12)">
-            <span className="font-medium text-foreground">{projectLabel}</span> · γράψε τη διεύθυνση του εργοταξίου· αν η πινέζα δεν είναι στο σωστό σημείο, σύρε την ή κάνε κλικ στον χάρτη.
+            <span className="font-medium text-foreground">{projectLabel}</span> · γράψε τη διεύθυνση του εργοταξίου και διάλεξε από τις προτάσεις· αν η πινέζα δεν είναι στο σωστό σημείο, σύρε την ή κάνε κλικ στον χάρτη.
           </DialogDescription>
         </DialogHeader>
 
@@ -190,7 +206,7 @@ export function ProjectSiteDialog({ prjc, projectLabel, open, onOpenChange, valu
             </Button>
           </form>
 
-          {candidates && candidates.length > 1 && (
+          {candidates && candidates.length > 0 && (
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border" aria-label="Αποτελέσματα αναζήτησης">
               {candidates.map((c, i) => (
                 <li key={`${c.lat},${c.lng},${i}`}>
