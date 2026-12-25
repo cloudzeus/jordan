@@ -12,7 +12,7 @@ import { sendLeadMail } from '@/lib/lead-mail';
 import { uploadEntityFile } from '@/lib/entity-files/service';
 import { floorPlanForDocument } from '@/lib/floorplan/plans';
 import { KIND_LABEL, dayEl, eur, type ContractKind } from '@/lib/contracts/core';
-import { areaOnly, bidInput, canRespond, distributeAmount, rfpRef, type BidInput } from './core';
+import { areaOnly, bidInput, canRespond, distributeAmount, rfpRef, specLines, type BidInput } from './core';
 import { eventHash, hashToken, newToken, sha256, validToken, verifyChain } from './chain';
 import { renderRfpPdf } from './pdf';
 import type { PartyRef } from '@/lib/rbac';
@@ -88,14 +88,16 @@ async function anonymousPlan(fp: Awaited<ReturnType<typeof floorPlanForDocument>
   return { ...fp, title: 'Κάτοψη χώρων', png };
 }
 
-async function buildSpecsPdf(rfp: { number: number; title: string; scope: string; dueDate: Date | null }, contractId: string) {
+async function buildSpecsPdf(rfp: { number: number; title: string; scope: string; dueDate: Date | null; taskId?: string | null }, contractId: string) {
   const c = await contractForSpecs(contractId);
+  const lines = specLines(c.lines, rfp.taskId ?? null);
+  if (!lines.length) throw new RfpError('Η εργασία δεν έχει γραμμές — πρόσθεσε πρώτα υλικά ή εργασία', 409);
   const [brand, floorPlan] = await Promise.all([emailBrand(), floorPlanForDocument(c.floorPlanId).then(anonymousPlan)]);
   return renderRfpPdf({
     ref: rfpRef(rfp.number), title: rfp.title, issuedOn: new Date(), dueDate: rfp.dueDate?.toISOString().slice(0, 10) ?? null,
     area: areaOnly(c), kindLabel: KIND_LABEL[c.kind as ContractKind] ?? c.kind, scope: rfp.scope,
     company: brand,
-    lines: c.lines.map((l) => ({ kind: l.kind, name: l.name, qty: l.qty, unit: l.unit, notes: l.notes })),
+    lines: lines.map((l) => ({ kind: l.kind, name: l.name, qty: l.qty, unit: l.unit, notes: l.notes })),
     floorPlan,
   });
 }
@@ -103,6 +105,8 @@ async function buildSpecsPdf(rfp: { number: number; title: string; scope: string
 // ── Δημιουργία & αποστολή ───────────────────────────────────────────────────────────────────
 export const rfpInput = z.object({
   title: z.string().trim().min(1, 'Δώστε τίτλο').max(200),
+  /** Η εργασία που αφορά — τα specs παίρνουν μόνο τις γραμμές της. Κενό = όλη η προσφορά. */
+  taskId: z.string().trim().max(64).nullish().transform((v) => v || null),
   scope: z.string().trim().max(10_000).default(''),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().or(z.literal('')).transform((v) => v || null),
   message: z.string().trim().max(2000).nullish().transform((v) => v || null),
@@ -176,7 +180,7 @@ export async function createRfp(contractId: string, raw: unknown, user: User) {
   }
 
   const rfp = await prisma.rfp.create({
-    data: { contractId, title: input.title, scope: input.scope, dueDate: input.dueDate ? new Date(input.dueDate) : null, createdById: user.id },
+    data: { contractId, taskId: input.taskId, title: input.title, scope: input.scope, dueDate: input.dueDate ? new Date(input.dueDate) : null, createdById: user.id },
   });
   // Αν το PDF ή η αποθήκευσή του αποτύχει, δεν μένει «ανοιχτό» αίτημα χωρίς specs και παραλήπτες.
   let pdf: Buffer;

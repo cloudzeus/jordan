@@ -86,9 +86,26 @@ export const areaOnly = (s: { siteDistrict?: string | null; siteCity?: string | 
  * Προτεινόμενος τίτλος/περιγραφή νέου αιτήματος — ΧΩΡΙΣ το όνομα του πελάτη (ο τίτλος της προσφοράς
  * συνήθως το περιέχει): είδος εργασιών + περιοχή, και η περίληψη χωρίς τη γραμμή «Προσφορά από …».
  */
-export function rfpDefaults(c: { kind: string; summary: string; site?: { district?: string | null; city?: string | null } | null }) {
+/** Η εργασία που αφορά το αίτημα — ένα αίτημα ζητά τιμή για ΜΙΑ δουλειά, όχι για όλη την προσφορά. */
+export type RfpWork = { name: string; areaName?: string | null; description?: string | null; deliverables?: string[] };
+
+export function rfpDefaults(
+  c: { kind: string; summary: string; site?: { district?: string | null; city?: string | null } | null },
+  work?: RfpWork | null,
+) {
   const area = [c.site?.district, c.site?.city].filter(Boolean).join(', ');
+  if (work) {
+    // Τίτλος και αντικείμενο από την εργασία: το συνεργείο δεν μαθαίνει τι άλλο έχει η προσφορά.
+    const where = [work.areaName, area].filter(Boolean).join(', ');
+    const parts = [work.description?.trim(), work.deliverables?.length ? `Παραδοτέα: ${work.deliverables.join(' · ')}` : null].filter(Boolean);
+    return { title: where ? `${work.name} — ${where}` : work.name, scope: parts.join('\n\n') };
+  }
   const what = c.kind === 'SUBCONTRACT' ? 'Εργασίες τοποθέτησης από συνεργείο' : 'Εργασίες τοποθέτησης';
   const scope = c.summary.split('\n').filter((l) => !/^Προσφορά (από|κάτοψης)/.test(l.trim())).join('\n').trim();
   return { title: area ? `${what} — ${area}` : what, scope };
+}
+
+/** Οι γραμμές που μπαίνουν στα specs: μόνο της εργασίας όταν το αίτημα αφορά μία, αλλιώς όλες. */
+export function specLines<T extends { taskId: string | null }>(lines: T[], taskId: string | null): T[] {
+  return taskId ? lines.filter((l) => l.taskId === taskId) : lines;
 }

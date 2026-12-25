@@ -29,9 +29,11 @@ const SEND_LABEL: Record<string, string> = { sent: 'email στάλθηκε', ski
 
 type Crew = { kind: 'SUPPLIER' | 'PARTNER'; ref: string; name: string; sub: string | null; email: string | null; phone: string | null; crew: boolean };
 type Created = { ref: string; recipients: { name: string; email: string | null; url: string; email_result: string | null }[] };
+/** Μία εργασία της προσφοράς, με έτοιμο τίτλο/αντικείμενο για αίτημα που αφορά μόνο αυτήν. */
+export type RfpWorkOption = { id: string; label: string; title: string; scope: string };
 
-export function RfpPanel({ contractId, title, summary, rfps, canManage }: {
-  contractId: string; title: string; summary: string; rfps: ContractRfpView[]; canManage: boolean;
+export function RfpPanel({ contractId, title, summary, rfps, canManage, works = [] }: {
+  contractId: string; title: string; summary: string; rfps: ContractRfpView[]; canManage: boolean; works?: RfpWorkOption[];
 }) {
   const [creating, setCreating] = React.useState(false);
   const [created, setCreated] = React.useState<Created | null>(null);
@@ -166,7 +168,7 @@ export function RfpPanel({ contractId, title, summary, rfps, canManage }: {
 
       {canManage && (
         <NewRfpDialog
-          open={creating} onOpenChange={setCreating} contractId={contractId} title={title} summary={summary}
+          open={creating} onOpenChange={setCreating} contractId={contractId} title={title} summary={summary} works={works}
           onCreated={(c) => { setCreating(false); setCreated(c); }}
         />
       )}
@@ -176,8 +178,9 @@ export function RfpPanel({ contractId, title, summary, rfps, canManage }: {
   );
 }
 
-function NewRfpDialog({ open, onOpenChange, contractId, title, summary, onCreated }: {
-  open: boolean; onOpenChange: (o: boolean) => void; contractId: string; title: string; summary: string; onCreated: (c: Created) => void;
+function NewRfpDialog({ open, onOpenChange, contractId, title, summary, works, onCreated }: {
+  open: boolean; onOpenChange: (o: boolean) => void; contractId: string; title: string; summary: string;
+  works: RfpWorkOption[]; onCreated: (c: Created) => void;
 }) {
   const plus7 = () => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); };
   const [t, setT] = React.useState(title);
@@ -190,10 +193,18 @@ function NewRfpDialog({ open, onOpenChange, contractId, title, summary, onCreate
   const [picked, setPicked] = React.useState<Crew[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [prevOpen, setPrevOpen] = React.useState(false);
+  const [taskId, setTaskId] = React.useState('');
   if (prevOpen !== open) {
     setPrevOpen(open);
-    if (open) { setT(title); setScope(summary); setDue(plus7()); setMessage(''); setPicked([]); setQ(''); setSendEmail(true); }
+    if (open) { setT(title); setScope(summary); setDue(plus7()); setMessage(''); setPicked([]); setQ(''); setSendEmail(true); setTaskId(''); }
   }
+  // Αλλάζει η εργασία → τίτλος και αντικείμενο ξαναγράφονται από αυτήν· ο χρήστης μπορεί να τα πειράξει μετά.
+  const pickWork = (id: string) => {
+    setTaskId(id);
+    const w = works.find((x) => x.id === id);
+    setT(w ? w.title : title);
+    setScope(w ? w.scope : summary);
+  };
   React.useEffect(() => {
     if (!open) return;
     const ctl = new AbortController();
@@ -211,7 +222,7 @@ function NewRfpDialog({ open, onOpenChange, contractId, title, summary, onCreate
     if (!picked.length) { toast.error('Διάλεξε τουλάχιστον ένα συνεργείο'); return; }
     setBusy(true);
     try {
-      const r = await createRfpAction(contractId, { title: t, scope, dueDate: due || null, message: message || null, sendEmail, recipients: picked.map((p) => ({ kind: p.kind, ref: p.ref })) });
+      const r = await createRfpAction(contractId, { title: t, scope, taskId: taskId || null, dueDate: due || null, message: message || null, sendEmail, recipients: picked.map((p) => ({ kind: p.kind, ref: p.ref })) });
       if (!r.ok) { toast.error(r.message); return; }
       onCreated(r.data);
     } finally { setBusy(false); }
@@ -225,6 +236,17 @@ function NewRfpDialog({ open, onOpenChange, contractId, title, summary, onCreate
           <DialogDescription className="text-(length:--fs-12)">Τα συνεργεία παίρνουν email με τα specs σε PDF (εργασίες, ποσότητες, κάτοψη — χωρίς τις τιμές μας και χωρίς στοιχεία πελάτη) και προσωπικό σύνδεσμο για να δώσουν τιμή. Το βλέπουν και στο portal τους.</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 overflow-y-auto">
+          {works.length > 0 && (
+            <div>
+              <Label htmlFor="rfp-task" className="mb-1 block text-(length:--fs-12)">Για ποια εργασία</Label>
+              <select id="rfp-task" value={taskId} onChange={(e) => pickWork(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-(length:--fs-12)">
+                <option value="">Όλη η προσφορά</option>
+                {works.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+              </select>
+              <p className="mt-1 text-(length:--fs-11) text-muted-foreground">Τα specs παίρνουν μόνο τις γραμμές αυτής της εργασίας — το συνεργείο δίνει τιμή για μία δουλειά.</p>
+            </div>
+          )}
           <div>
             <Label htmlFor="rfp-title" className="mb-1 block text-(length:--fs-12)">Τίτλος *</Label>
             <Input id="rfp-title" value={t} onChange={(e) => setT(e.target.value)} maxLength={200} />

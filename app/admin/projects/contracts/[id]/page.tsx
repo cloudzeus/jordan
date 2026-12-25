@@ -58,7 +58,15 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
       <div className="space-y-4">
         {canManage && <CreateProjectBanner contract={c} />}
         <ContractEditor templates={templates} notes={notes} today={zonedParts(new Date()).date} initial={c} staff={staff} readOnly={!canManage || closed}
-          rfpPanel={c.kind !== 'PRODUCT' ? <RfpPanel contractId={c.id} title={rfpDefaults(c).title} summary={rfpDefaults(c).scope} rfps={rfps} canManage={canManage && c.status !== 'COMPLETED' && c.status !== 'CANCELLED'} /> : null} />
+          rfpPanel={c.kind !== 'PRODUCT' ? (
+            <RfpPanel contractId={c.id} title={rfpDefaults(c).title} summary={rfpDefaults(c).scope} rfps={rfps}
+              canManage={canManage && c.status !== 'COMPLETED' && c.status !== 'CANCELLED'}
+              works={c.tasks.map((t) => {
+                const area = c.areas.find((a) => a.key === t.areaKey)?.name ?? null;
+                const d = rfpDefaults(c, { name: t.name || 'Εργασία', areaName: area, description: t.description, deliverables: t.deliverables });
+                return { id: t.key, label: area ? `${t.name || 'Εργασία'} · ${area}` : (t.name || 'Εργασία'), title: d.title, scope: d.scope };
+              })} />
+          ) : null} />
         <DocumentsPanel contract={c} canManage={canManage} />
         {['ACCEPTED', 'ACTIVE', 'COMPLETED'].includes(c.status) ? <MilestonesProgress contract={c} canManage={canManage && c.status !== 'COMPLETED'} /> : null}
         {c.prjc && c.stage !== 'OFFER' && (c.status === 'ACTIVE' || c.status === 'COMPLETED' || budget.lines > 0) ? <BudgetPanel contractId={c.id} prjc={c.prjc} state={budget} canManage={canManage && !closed} /> : null}

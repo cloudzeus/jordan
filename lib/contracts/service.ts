@@ -339,6 +339,12 @@ async function savePlanTasks(
     }
   }
   const keep = new Set(keyToId.values());
+  // Σβήνει η εργασία → το αίτημα που ζητούσε τιμή γι' αυτήν δεν έχει αντικείμενο. Δεν σβήνεται
+  // (είναι ιστορικό με αποδείξεις), ακυρώνεται — αλλιώς θα περίμενε απαντήσεις για δουλειά που δεν υπάρχει.
+  const gone = [...ids].filter((x) => !keep.has(x));
+  if (gone.length) {
+    await prisma.rfp.updateMany({ where: { taskId: { in: gone }, status: { in: ['OPEN', 'CLOSED'] } }, data: { status: 'CANCELLED' } });
+  }
   await prisma.contractTask.deleteMany({ where: { contractId: id, id: { notIn: [...keep] } } });
   for (const t of tasks) {
     const deps = [...new Set(t.dependsOn.map((k) => keyToId.get(k)).filter((x): x is string => !!x && x !== keyToId.get(t.key)))];

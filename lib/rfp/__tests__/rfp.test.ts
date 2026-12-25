@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bidInput, canRespond, distributeAmount, rfpRef, areaOnly, rfpDefaults } from '../core';
+import { bidInput, canRespond, distributeAmount, rfpRef, areaOnly, rfpDefaults, specLines } from '../core';
 import { eventHash, hashToken, newToken, validToken, verifyChain } from '../chain';
 
 describe('αιτήματα προσφοράς', () => {
@@ -7,6 +7,28 @@ describe('αιτήματα προσφοράς', () => {
     expect(rfpRef(42)).toBe('ΑΠΡ-000042');
     expect(areaOnly({ siteDistrict: 'Κηφισιά', siteCity: 'Αθήνα', siteZip: '14562' })).toBe('Κηφισιά, Αθήνα');
     expect(areaOnly({ siteZip: '14562' })).toBe('Τ.Κ. 14562');
+  });
+
+  it('αίτημα για ΜΙΑ εργασία: ο τίτλος και το αντικείμενο βγαίνουν από αυτήν', () => {
+    const d = rfpDefaults(
+      { kind: 'SUBCONTRACT', summary: 'Όλη η προσφορά: μπάνιο, κουζίνα και αυλή', site: { district: 'Κηφισιά', city: 'Αθήνα' } },
+      { name: 'Τοποθέτηση πέτρας', areaName: 'Αυλή', description: 'Πλύσιμο υποστρώματος και αρμολόγημα', deliverables: ['Καθαρή επιφάνεια', 'Αρμοί γεμάτοι'] },
+    );
+    expect(d.title).toBe('Τοποθέτηση πέτρας — Αυλή, Κηφισιά, Αθήνα');
+    expect(d.scope).toContain('Πλύσιμο υποστρώματος');
+    expect(d.scope).toContain('Αρμοί γεμάτοι');
+    // Το συνεργείο δεν βλέπει τι άλλο έχει η προσφορά.
+    expect(d.scope).not.toContain('μπάνιο, κουζίνα');
+  });
+
+  it('τα specs παίρνουν μόνο τις γραμμές της εργασίας', () => {
+    const lines = [
+      { taskId: 't1', name: 'Πέτρα Κάρδου' },
+      { taskId: 't2', name: 'Κόλλα μπάνιου' },
+      { taskId: null, name: 'Μεταφορικά' },
+    ];
+    expect(specLines(lines, 't1').map((l) => l.name)).toEqual(['Πέτρα Κάρδου']);
+    expect(specLines(lines, null).map((l) => l.name)).toEqual(['Πέτρα Κάρδου', 'Κόλλα μπάνιου', 'Μεταφορικά']);
   });
 
   it('έλεγχος απάντησης: ποσό, όροι, ημερομηνίες', () => {
