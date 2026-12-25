@@ -8,30 +8,38 @@ import { TradersView } from '@/components/admin/traders-view';
 import { TradersTabs } from '@/components/admin/traders-tabs';
 import { SupplierProductsPanel } from '@/components/admin/supplier-products-panel';
 import { traderDocCounts } from '@/lib/ocr/trader-docs';
+import { listContacts } from '@/lib/contacts-list';
 
 export const dynamic = 'force-dynamic';
 
-// Συναλλασσόμενοι — ένα μητρώο για πελάτες, προμηθευτές, χρεώστες, πιστωτές και
-// χρηματικούς λογαριασμούς (TRDR SODTYPE 12–16), όπως στο SoftOne.
+// Πελατολόγιο — ΕΝΑ μητρώο ανθρώπων και εταιριών: οι καρτέλες SoftOne (TRDR SODTYPE 12–16),
+// οι δυνητικοί πελάτες και οι συνεργάτες, ενωμένοι στο ΑΦΜ και σημασμένοι με ρόλους.
+// Σχεδίαση: docs/superpowers/specs/2026-12-25-unified-contacts-design.md
 export default async function TradersPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
   await requirePermission('metadata.read');
-  const [traders, canManage, lastSync] = await Promise.all([
+  const [traders, canManage, lastSync, canProspects, canPartners] = await Promise.all([
     prisma.softoneTrader.findMany({ orderBy: { name: 'asc' } }),
     hasPermission('metadata.manage'),
     getSetting<string>('integrations.softoneTradersLastSync'),
+    hasPermission('projects.read'),
+    hasPermission('partners.read'),
   ]);
 
   // Πόσα σκαναρισμένα παραστατικά έχει ο καθένας — η λίστα τους ανοίγει στη γραμμή του.
   const counts = await traderDocCounts(traders.map((t) => ({ trdr: t.trdr, afm: t.afm })));
-  const rows = traders.map((t) => ({ ...t, docCount: counts.get(t.trdr) ?? 0 }));
+  // Βλέπεις μόνο τους ρόλους που δικαιούσαι: το φιλτράρισμα γίνεται ΠΡΙΝ την ένωση.
+  const rows = await listContacts({
+    traders: traders.map((t) => ({ ...t, docCount: counts.get(t.trdr) ?? 0 })),
+    canProspects, canPartners,
+  });
 
   return (
     <div className="w-full">
       <PageHeader
         icon={<FiUserCheck />}
-        title="Συναλλασσόμενοι"
-        description={`Μητρώο συναλλασσομένων από SoftOne (${rows.length.toLocaleString('el-GR')} εγγραφές).`}
+        title="Πελατολόγιο"
+        description={`${rows.length.toLocaleString('el-GR')} επαφές — πελάτες, προμηθευτές, δυνητικοί και συνεργάτες σε ένα μητρώο.`}
         helpAnchor="traders"
       />
       <TradersTabs

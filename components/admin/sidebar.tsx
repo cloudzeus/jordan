@@ -85,7 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Δεδομένα',
     items: [
-      { href: '/admin/traders', label: 'Συναλλασσόμενοι', icon: FiUserCheck, permissions: ['metadata.read'] },
+      { href: '/admin/traders', label: 'Πελατολόγιο', icon: FiUserCheck, permissions: ['metadata.read'] },
       { href: '/admin/customer-changes', label: 'Αλλαγές στοιχείων πελατών', icon: FiEdit3, permissions: ['metadata.read'], badgeKey: 'customerChanges' },
       { href: '/admin/items', label: 'Είδη', icon: FiBox, permissions: ['metadata.read'] },
       { href: '/admin/product-data', label: 'Δεδομένα προϊόντων', icon: FiPackage, permissions: ['metadata.read'] },
