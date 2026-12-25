@@ -39,10 +39,13 @@ import { ScopeSelector } from './editor/scope-selector';
 import { customerTextAction, itemDefaultsAction, saveContractAction } from './actions';
 import { CrewPicker, CustomerPicker, MicButton, type CrewOpt } from './editor/pickers';
 import { RoomsSection } from './editor/rooms-section';
+import { AreasSection, type EditorArea } from './editor/areas-section';
+import { WorkPanel } from './editor/work-panel';
+import { guessAreaKind } from '@/lib/contracts/areas-core';
 import { PaymentsSection, type EditorMilestone, type PlanPreset } from './editor/payments-section';
 import { StockBadge, StockCard, useStock } from './editor/stock';
 import { BomSection } from './editor/bom';
-import { ScheduleSection, type EditorTask, type TemplateOption } from './editor/schedule-section';
+import { ScheduleSection, newWork, type EditorTask, type TemplateOption } from './editor/schedule-section';
 import { NoteButton, NotesProvider, NoteThread, RequestsPanel } from './editor/notes';
 import { AiReviseDialog } from './editor/ai-revise';
 import { applyRevision } from '@/lib/contracts/revise-core';
@@ -50,6 +53,8 @@ import type { NoteView } from '@/lib/contracts/notes';
 
 // ── Τύποι κατάστασης φόρμας (ίδιο σχήμα με το contractInput του server) ─────────────────────────
 type Line = { uid: string; kind: 'MATERIAL' | 'SERVICE'; mtrl: number | null; code: string | null; name: string; unit: string | null; qty: number; unitPrice: number; discount: number; notes: string | null; partyKey: string | null; crewFee: number | null; roomId: string | null;
+  /** Η εργασία στην οποία ανήκει η γραμμή (`EditorTask.key`). */
+  taskKey?: string | null;
   /** Εναλλακτικές (options-core): ομάδα «room:…»/«line:…» και επιλογή A/B. */
   optionGroup?: string | null; option?: OptionKey | null };
 type Party = { key: string; kind: 'SUPPLIER' | 'PARTNER'; trdr: number | null; partnerId: string | null; name: string; email: string | null; phone: string | null; afm: string | null; specialty: string | null; scope: string | null };
@@ -60,6 +65,8 @@ type State = {
   /** Τι περιλαμβάνει η προσφορά (σενάρια 1–4) — κόβει βοηθητικά υλικά ή/και εργασία από τις συνταγές. */
   offerScope: OfferScope;
   lines: Line[]; parties: Party[]; members: string[]; milestones: EditorMilestone[];
+  /** Χώροι εφαρμογής — υπο-έργα με δικά τους υλικά και συνεργεία. */
+  areas: EditorArea[];
   floorPlanId: string | null; floorPlanTitle: string | null; rooms: PlanRoom[]; pins: PlanPin[];
   tasks: EditorTask[];
   /** Επιλογή ανά ομάδα εναλλακτικών (λείπει = A). */
@@ -70,7 +77,7 @@ const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? cry
 const blank = (): State => ({
   title: '', summary: '', customerText: null, kind: 'PRODUCT_INSTALL', trdr: null, prospectId: null, customerName: null, customerEmail: null, customerPhone: null,
   site: null, startDate: null, endDate: null, validUntil: null, vatRate: 24, terms: null, offerScope: 'FULL', lines: [], parties: [], members: [], milestones: [],
-  floorPlanId: null, floorPlanTitle: null, rooms: [], pins: [], tasks: [], optionChoices: {},
+  floorPlanId: null, floorPlanTitle: null, rooms: [], pins: [], tasks: [], optionChoices: {}, areas: [],
 });
 function fromView(c: ContractView): State {
   return {
@@ -80,13 +87,14 @@ function fromView(c: ContractView): State {
     lines: c.lines.map(({ inactive: _i, ...l }) => ({ ...l, uid: l.id })), parties: c.parties, members: c.members.map((m) => m.id),
     milestones: c.milestones.map((m) => ({ ...m, uid: m.id })),
     floorPlanId: c.floorPlanId, floorPlanTitle: c.floorPlan?.title ?? null, rooms: c.floorPlan?.rooms ?? [], pins: c.floorPlan?.pins ?? [],
-    tasks: c.tasks, optionChoices: c.optionChoices,
+    tasks: c.tasks, optionChoices: c.optionChoices, areas: c.areas,
   };
 }
 const toPayload = ({ floorPlanTitle: _t, pins: _pins, rooms, ...s }: State) => ({
   ...s,
   roomMaterials: s.floorPlanId ? rooms.map((r) => ({ roomId: r.id, material: r.material, materialB: r.material ? r.materialB ?? null : null })) : undefined,
   lines: s.lines.map(({ uid: _u, ...l }) => l),
+  areas: s.areas,
   milestones: s.milestones.map(({ uid: _u, ...m }) => m),
   tasks: s.tasks.map(({ projectTaskId: _p, ...t }) => t),
 });
@@ -397,7 +405,15 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
         return { uid: o?.uid ?? uid(), kind: n.kind, mtrl: o?.mtrl ?? null, code: o?.code ?? null, name: o?.name || n.name, unit: n.unit, qty: n.qty, unitPrice: o?.unitPrice ?? 0, discount: o?.discount ?? 0, notes: n.notes, partyKey: o?.partyKey ?? null, crewFee: o?.crewFee ?? null, roomId: n.key };
       });
       const kept = p.lines.filter((l) => !isNetworkKey(l.roomId) && (!l.roomId || r.rooms.some((x) => x.id === l.roomId)));
-      return { floorPlanId: r.floorPlanId, floorPlanTitle: r.title, rooms: r.rooms, pins: r.pins, lines: [...kept, ...net] };
+      // Κάθε χώρος της κάτοψης γίνεται χώρος εφαρμογής, με τα τετραγωνικά της — όσοι λείπουν.
+      const fresh = r.rooms
+        .filter((room) => !p.areas.some((a) => a.roomId === room.id))
+        .map((room) => ({ key: `new-${uid()}`, name: room.name, kind: guessAreaKind(room.name), floorM2: room.floorM2, wallsM2: room.wallsM2, roomId: room.id }));
+      const areas = [...p.areas.map((a) => {
+        const room = a.roomId ? r.rooms.find((x) => x.id === a.roomId) : null;
+        return room ? { ...a, name: a.name || room.name, floorM2: room.floorM2, wallsM2: room.wallsM2 } : a;
+      }), ...fresh];
+      return { floorPlanId: r.floorPlanId, floorPlanTitle: r.title, rooms: r.rooms, pins: r.pins, lines: [...kept, ...net], areas };
     });
     if (r.network.some((n) => n.kind === 'MATERIAL')) toast.message('Οι γραμμές ηλεκτρολογικών/δικτύου μπήκαν χωρίς τιμή — συμπλήρωσε τιμές ή διάλεξε είδος από το μητρώο.');
     void recalcRooms(r.rooms, null);
@@ -407,18 +423,56 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     toast.message('Η κάτοψη αποσυνδέθηκε — οι γραμμές των χώρων έμειναν ως απλές γραμμές.');
   };
 
+  // ── Χώροι εφαρμογής και εργασίες ────────────────────────────────────────────────────────────
+  // Ο χώρος είναι υπο-έργο, η εργασία η απομονωμένη δουλειά μέσα του. Όταν μια εργασία είναι
+  // ανοιχτή, το βήμα 2 δείχνει ΜΟΝΟ αυτήν (βήμα 3) — ένα πράγμα τη φορά, χωρίς δεύτερο scroller.
+  const [openWork, setOpenWork] = React.useState<string | null>(null);
+  /** Η ενότητα της κάτοψης φαίνεται μόνο όταν υπάρχει κάτοψη ή όταν ο χρήστης τη ζητήσει. */
+  const [showPlan, setShowPlan] = React.useState(false);
+  const addArea = () => {
+    const key = `new-${uid()}`;
+    up((p) => ({ areas: [...p.areas, { key, name: '', kind: 'INDOOR' as const, floorM2: 0, wallsM2: 0, roomId: null }] }));
+  };
+  const patchArea = (key: string, patch: Partial<EditorArea>) => up((p) => ({ areas: p.areas.map((a) => (a.key === key ? { ...a, ...patch } : a)) }));
+  const removeArea = (key: string) => up((p) => ({
+    areas: p.areas.filter((a) => a.key !== key),
+    // Οι εργασίες του δεν σβήνουν: μένουν «χωρίς χώρο» ώστε να μη χαθούν γραμμές και αναθέσεις.
+    tasks: p.tasks.map((t) => (t.areaKey === key ? { ...t, areaKey: null } : t)),
+  }));
+  const addWork = (areaKey: string) => {
+    const key = `new-${uid()}`;
+    up((p) => ({ tasks: [...p.tasks, newWork(key, { areaKey, weatherDependent: p.areas.find((a) => a.key === areaKey)?.kind !== 'INDOOR' })] }));
+    setOpenWork(key);
+  };
+  const removeWork = (key: string) => {
+    const w = s.tasks.find((t) => t.key === key);
+    // Εργασία που υπάρχει ήδη στη βάση μπορεί να έχει σταλμένο αίτημα σε συνεργείο.
+    const saved = !key.startsWith('new-') && !key.startsWith('pin-');
+    if (saved && !window.confirm(`Να αφαιρεθεί η εργασία «${w?.name || 'χωρίς όνομα'}»; Τυχόν αίτημα προς συνεργείο για αυτήν ακυρώνεται. Οι γραμμές της μένουν στον χώρο.`)) return;
+    up((p) => ({
+      tasks: p.tasks.filter((t) => t.key !== key).map((t) => ({ ...t, dependsOn: t.dependsOn.filter((d) => d !== key) })),
+      lines: p.lines.map((l) => (l.taskKey === key ? { ...l, taskKey: null } : l)),
+    }));
+    if (openWork === key) setOpenWork(null);
+  };
+  const patchWork = (key: string, patch: Partial<EditorTask>) => up((p) => ({ tasks: p.tasks.map((t) => (t.key === key ? { ...t, ...patch } : t)) }));
+
   const addItem = async (pick: RegistryPick, kind: 'MATERIAL' | 'SERVICE') => {
-    const line: Line = { uid: uid(), kind, mtrl: pick.id, code: pick.code, name: pick.name, unit: null, qty: 1, unitPrice: 0, discount: 0, notes: null, partyKey: null, crewFee: null, roomId: null };
+    const line: Line = { uid: uid(), kind, mtrl: pick.id, code: pick.code, name: pick.name, unit: null, qty: 1, unitPrice: 0, discount: 0, notes: null, partyKey: null, crewFee: null, roomId: null, taskKey: openWork };
     up((p) => ({ lines: [...p.lines, line] }));
     setAdding(null);
     const item = await itemDefaultsAction(pick.id).catch(() => null);
     if (item) setLine(line.uid, { unit: item.unit, unitPrice: item.price ?? 0 });
   };
-  const addFromRecipe = (lines: OfferLine[], recipeName: string) => {
-    up((p) => ({ lines: [...p.lines, ...lines.map((l) => ({ ...l, uid: uid(), discount: 0, partyKey: null, crewFee: null, roomId: null }))] }));
+  const addFromRecipe = (lines: OfferLine[], recipeName: string, recipeId: string) => {
+    up((p) => ({
+      lines: [...p.lines, ...lines.map((l) => ({ ...l, uid: uid(), discount: 0, partyKey: null, crewFee: null, roomId: null, taskKey: openWork }))],
+      // Η εργασία κρατά ποια συνταγή τη γέννησε: από εκεί βγαίνουν οι έλεγχοι και η αναζήτηση.
+      tasks: openWork ? p.tasks.map((t) => (t.key === openWork && !t.material ? { ...t, material: { type: 'recipe' as const, recipeId, label: recipeName } } : t)) : p.tasks,
+    }));
     toast.success(`Προστέθηκαν ${lines.length} γραμμές από «${recipeName}» — πατήστε «Αποθήκευση»`);
   };
-  const addFree = (kind: 'MATERIAL' | 'SERVICE') => up((p) => ({ lines: [...p.lines, { uid: uid(), kind, mtrl: null, code: null, name: '', unit: kind === 'SERVICE' ? 'm²' : 'τεμ.', qty: 1, unitPrice: 0, discount: 0, notes: null, partyKey: null, crewFee: null, roomId: null }] }));
+  const addFree = (kind: 'MATERIAL' | 'SERVICE') => up((p) => ({ lines: [...p.lines, { uid: uid(), kind, mtrl: null, code: null, name: '', unit: kind === 'SERVICE' ? 'm²' : 'τεμ.', qty: 1, unitPrice: 0, discount: 0, notes: null, partyKey: null, crewFee: null, roomId: null, taskKey: openWork }] }));
   const addParty = (o: CrewOpt) => up((p) => ({
     parties: [...p.parties, { key: `new-${uid()}`, kind: o.kind, trdr: o.kind === 'SUPPLIER' ? Number(o.ref) : null, partnerId: o.kind === 'PARTNER' ? o.ref : null, name: o.name, email: o.email, phone: o.phone, afm: o.afm, specialty: o.sub, scope: null }],
   }));
@@ -489,7 +543,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   // ── Πρόοδος (δεξιά στήλη) ──
   const steps = [
     { id: 'c-basics', label: 'Έργο & πελάτης', done: !!s.title.trim() && !!(s.trdr || s.prospectId || s.customerName) && hasSite },
-    { id: 'c-rooms', label: 'Χώροι & υλικά', done: s.lines.length > 0 },
+    { id: 'c-rooms', label: 'Χώροι & εργασίες', done: s.areas.length > 0 && s.lines.length > 0 },
     { id: 'c-text', label: 'Περιγραφή για τον πελάτη', done: !!(s.customerText?.trim() || s.summary.trim()) },
     { id: 'c-pay', label: 'Πληρωμές', done: s.milestones.some((m) => !m.partyKey) && customerMs.ok },
     { id: 'c-plan', label: 'Χρονοδιάγραμμα', done: s.tasks.length > 0, optional: true },
@@ -499,7 +553,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   const stepDone = (id: string) => steps.find((x) => x.id === id)?.done ?? false;
   // Τι μένει: τα υποχρεωτικά βήματα που λείπουν, και οι χώροι χωρίς υλικό (δεν μπλοκάρουν, αλλά είναι δουλειά).
   const todo = steps.filter((x) => !x.optional && !x.done);
-  const roomsNoMaterial = s.rooms.filter((r) => !r.material).length;
+  const roomsNoMaterial = s.areas.filter((a) => a.floorM2 + a.wallsM2 === 0).length + s.tasks.filter((t) => !t.areaKey).length;
   // Τα βασικά στοιχεία ανοίγουν κλειστά ΜΟΝΟ αν ήταν πλήρη στο άνοιγμα — όχι ενώ πληκτρολογείς (θα έχανες το focus).
   const [basicsFolded] = React.useState(() => !!initial && steps[0].done);
   // Απλοποιημένη πλοήγηση: ΕΝΑ βήμα τη φορά. Οι ενότητες μένουν mounted (απλώς κρύβονται) ώστε να
@@ -511,7 +565,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   // ── Γραμμές ομαδοποιημένες ανά χώρο ──
   const groups = [
     { key: 'net', room: null as PlanRoom | null, lines: s.lines.filter((l) => isNetworkKey(l.roomId)) },
-    { key: 'other', room: null as PlanRoom | null, lines: s.lines.filter((l) => !isNetworkKey(l.roomId) && (!l.roomId || !roomName.has(l.roomId))) },
+    // Ό,τι δεν ανήκει σε εργασία ούτε σε χώρο της κάτοψης: φαίνεται ξεχωριστά για να μη χαθεί.
+    { key: 'other', room: null as PlanRoom | null, lines: s.lines.filter((l) => !isNetworkKey(l.roomId) && !l.taskKey && (!l.roomId || !roomName.has(l.roomId))) },
   ].filter((g) => g.lines.length);
 
   const lineHead = (
@@ -610,6 +665,28 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     );
   };
 
+  // ── Η ανοιχτή εργασία (βήμα 3) ──────────────────────────────────────────────────────────────
+  const work = openWork ? s.tasks.find((t) => t.key === openWork) ?? null : null;
+  const workArea = work?.areaKey ? s.areas.find((a) => a.key === work.areaKey) ?? null : null;
+  const workLines = work ? s.lines.filter((l) => l.taskKey === work.key) : [];
+  const workLinesNode = work ? <div className="@container">{lineHead}<ul className="divide-y divide-border">{workLines.map(lineRow)}</ul></div> : null;
+  const workRecipeId = work?.material?.type === 'recipe' ? work.material.recipeId : null;
+  const workKind = workRecipeId ? (recipes ?? []).find((r) => r.id === workRecipeId)?.kind ?? null : null;
+  // Η σύνοψη κάθε εργασίας για τη λίστα των χώρων: ποσό, γραμμές, συνεργείο, προβλήματα.
+  const areaWorks = s.tasks.map((t) => {
+    const ls = s.lines.filter((l) => l.taskKey === t.key);
+    return {
+      key: t.key, name: t.name, areaKey: t.areaKey,
+      partyName: t.partyKey ? s.parties.find((x) => x.key === t.partyKey)?.name ?? null : null,
+      net: round2(ls.filter((l) => isActive(l, s.optionChoices)).reduce((a, l) => a + lineNet(l), 0)),
+      lineCount: ls.length, weatherDependent: t.weatherDependent, materialLabel: t.material?.label ?? null,
+      // Ο έλεγχος τρέχει μέσα στο πάνελ (χρειάζεται πρότυπα από τον server)· εδώ φαίνεται μόνο το
+      // προφανές: εργασία με γραμμές αλλά χωρίς χώρο δεν μπαίνει στο χρονοδιάγραμμα.
+      problems: (!t.areaKey && ls.length ? 1 : 0),
+      hasSentRfp: false,
+    };
+  });
+
   // ── Σημειώσεις: πάροχος για τα κουμπιά δίπλα σε κάθε σημείο ──
   const savedTasks = new Set((initial?.tasks ?? []).map((t) => t.key));
   const notesCtx = {
@@ -622,12 +699,12 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     // Σημείωση → εργασία: μπαίνει στο χρονοδιάγραμμα με τις φωτογραφίες της (αποθηκεύεται με την προσφορά).
     onToTask: (n: NoteView) => {
       const first = n.body.split('\n')[0].trim();
-      const t: EditorTask = {
-        key: uid(), name: (first.length > 90 ? `${first.slice(0, 87)}…` : first) || 'Εργασία από σημείωση', description: n.body,
-        durationValue: 1, durationUnit: 'DAYS', startDate: null,
+      const t = newWork(uid(), {
+        name: (first.length > 90 ? `${first.slice(0, 87)}…` : first) || 'Εργασία από σημείωση', description: n.body,
         dependsOn: n.targetType === 'TASK' && n.targetId ? [n.targetId] : [], roomId: n.targetType === 'ROOM' ? n.targetId : null,
         customerVisible: n.shareWith.includes('CUSTOMER'), photoFileIds: n.photoFileIds,
-      };
+        areaKey: n.targetType === 'ROOM' && n.targetId ? (s.areas.find((a) => a.roomId === n.targetId)?.key ?? null) : null,
+      });
       up((p) => ({ tasks: [...p.tasks, t] }));
       return t.key;
     },
@@ -686,7 +763,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             <FiAlertTriangle className="size-4 shrink-0" aria-hidden />
             <span className="font-semibold">{todo.length ? (todo.length === 1 ? 'Μένει 1 βήμα' : `Μένουν ${todo.length} βήματα`) : 'Τα υποχρεωτικά βήματα έγιναν'}</span>
             {todo.map((x) => <button key={x.id} type="button" onClick={() => setActiveStep(x.id)} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{x.label}</button>)}
-            {roomsNoMaterial > 0 && <button type="button" onClick={() => setActiveStep('c-rooms')} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{roomsNoMaterial} χώρ{roomsNoMaterial === 1 ? 'ος' : 'οι'} χωρίς υλικό</button>}
+            {roomsNoMaterial > 0 && <button type="button" onClick={() => setActiveStep('c-rooms')} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{roomsNoMaterial} χωρίς τετραγωνικά ή χώρο</button>}
           </nav>
         )}
         {/* ── Αιτήματα πελάτη (portal) ── */}
@@ -779,10 +856,10 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
         <ProjectSiteDialog open={siteOpen} onOpenChange={setSiteOpen} prjc={null} projectLabel={s.title || 'Νέο έργο'} value={s.site} onSave={(site) => up({ site })} />
 
         <div className={stepGroupCls('c-rooms')}>
-        {/* ── 2. Χώροι & υλικά: ο χώρος, το υλικό του και οι γραμμές του σε ΕΝΑ σημείο ── */}
-        <Section id="c-rooms" n={stepNo('c-rooms')} done={stepDone('c-rooms')} title="Χώροι & υλικά"
-          hint={s.rooms.length ? 'Υλικό ανά χώρο — το ποσό βγαίνει μόνο του. Το βελάκι ανοίγει τις γραμμές του χώρου' : crews ? 'Ποιο συνεργείο εκτελεί κάθε γραμμή και η αμοιβή του φαίνονται ΜΟΝΟ στη δική του σύμβαση' : 'Από κάτοψη, από το μητρώο, από συνταγή ή ελεύθερη γραμμή'}
-          actions={!ro ? (
+        {/* ── 2. Χώροι & εργασίες: η δομή του έργου· κάθε εργασία ανοίγει στο βήμα 3 ── */}
+        <Section id="c-rooms" n={stepNo('c-rooms')} done={stepDone('c-rooms')} title={work ? 'Η εργασία' : 'Χώροι & εργασίες'}
+          hint={work ? 'Τα υλικά της εργασίας, τι παραδίδεται, ποιο συνεργείο και πότε' : 'Ο χώρος είναι υπο-έργο: άλλα υλικά, άλλο συνεργείο, άλλη εποχή. Μέσα του, μία εργασία ανά δουλειά'}
+          actions={!ro && !work ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" className="gap-1.5"><FiPlus className="size-3.5" />Προσθήκη</Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-52">
@@ -796,6 +873,34 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             </DropdownMenu>
           ) : undefined}>
           <ScopeSelector value={s.offerScope} onChange={setScope} readOnly={ro} totals={scopeTotals} recalcing={recalcing} />
+          {work ? (
+            <WorkPanel
+              work={work} area={workArea} areas={s.areas}
+              lines={workLines.map((l) => ({ uid: l.uid, mtrl: l.mtrl, name: l.name, qty: l.qty, unit: l.unit, net: lineNet(l) }))}
+              linesNode={workLinesNode}
+              parties={s.parties.map((x) => ({ key: x.key, name: x.name }))}
+              offerScope={s.offerScope} contractId={initial?.id ?? null} readOnly={ro}
+              materialKind={workKind}
+              onPatch={(patch) => patchWork(work.key, patch)}
+              onBack={() => setOpenWork(null)}
+              onAddFromRecipe={() => setFromRecipe(true)}
+              onAddFromRegistry={(k) => setAdding(k)}
+              onAddFree={addFree}
+              onAddSupervision={() => {
+                // Η επίβλεψη είναι υπηρεσία μας, όχι του συνεργείου: μπαίνει ως γραμμή της εργασίας.
+                up((p) => ({ lines: [...p.lines, { uid: uid(), kind: 'SERVICE' as const, mtrl: null, code: null, name: 'Επίβλεψη εργασιών', unit: 'κατ’ αποκοπή', qty: 1, unitPrice: 0, discount: 0, notes: null, partyKey: null, crewFee: null, roomId: null, taskKey: work.key }] }));
+                toast.message('Μπήκε γραμμή «Επίβλεψη εργασιών» — συμπλήρωσε το ποσό.');
+              }}
+            />
+          ) : (
+          <AreasSection
+            areas={s.areas} works={areaWorks} readOnly={ro}
+            onPatch={patchArea} onAdd={addArea} onRemove={removeArea}
+            onAddWork={addWork} onRemoveWork={removeWork} onOpenWork={setOpenWork}
+            onImportPlan={() => setShowPlan(true)} planLabel={s.floorPlanTitle}
+          />
+          )}
+          {!work && (s.floorPlanId || showPlan) && (
           <RoomsSection
             owner={owner} ownerHint={owner ? null : 'Επιλέξτε πρώτα πελάτη — η κάτοψη αποθηκεύεται στον φάκελό του.'}
             projectLabel={s.title || s.customerName || 'Νέα προσφορά'}
@@ -812,16 +917,18 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             onPinToTask={(p) => {
               // Σταθερό key «pin-<id>»: η ίδια σημείωση δεν γίνεται δεύτερη εργασία.
               const first = p.text.split('\n')[0].trim();
-              up((st) => ({ tasks: [...st.tasks, {
-                key: `pin-${p.id}`, name: first.length > 90 ? `${first.slice(0, 87)}…` : first, description: p.roomName ? `${p.text}\n(Χώρος: ${p.roomName})` : p.text,
-                durationValue: 1, durationUnit: 'DAYS', startDate: null, dependsOn: [], roomId: p.roomId, customerVisible: false, photoFileIds: p.photoFileIds,
-              }] }));
+              up((st) => ({ tasks: [...st.tasks, newWork(`pin-${p.id}`, {
+                name: first.length > 90 ? `${first.slice(0, 87)}…` : first, description: p.roomName ? `${p.text}\n(Χώρος: ${p.roomName})` : p.text,
+                roomId: p.roomId, customerVisible: false, photoFileIds: p.photoFileIds,
+                areaKey: p.roomId ? (st.areas.find((a) => a.roomId === p.roomId)?.key ?? null) : null,
+              })] }));
               toast.success('Η σημείωση μπήκε στο χρονοδιάγραμμα ως εργασία — πατήστε «Αποθήκευση»');
             }}
             onMarkup={(n) => { setMarkupPct(n); scheduleRecalc({ markupPct: n, mode: lineMode, scope: s.offerScope }); }}
             onMode={(m) => { setLineMode(m); scheduleRecalc({ markupPct, mode: m, scope: s.offerScope }); }}
             onUnlink={unlinkPlan} recalcing={recalcing}
           />
+          )}
           {altFor && (() => {
             const src = s.lines.find((x) => x.uid === altFor);
             return src ? (

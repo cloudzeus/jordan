@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { RECIPE_KINDS, RECIPE_KIND_META, SCOPE_META, parseDecimal, recipeToOfferLines, type OfferLine, type OfferLineMode, type OfferScope } from '@/lib/install-recipes-core';
+import { RECIPE_KINDS, RECIPE_KIND_META, SCOPE_META, parseDecimal, recipeToOfferLines, type OfferLine, type OfferLineMode, type OfferScope, type RecipeKind } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { StockBadge, useStock } from './editor/stock';
 import { listRecipesAction } from '../../recipes/actions';
@@ -28,7 +28,7 @@ const MODES: { key: OfferLineMode; label: string; hint: string }[] = [
 export function RecipeLinesDialog({ open, onOpenChange, onAdd, scope }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdd: (lines: OfferLine[], recipeName: string) => void;
+  onAdd: (lines: OfferLine[], recipeName: string, recipeId: string, kind: RecipeKind) => void;
   /** Το σενάριο της προσφοράς — οι γραμμές που μπαίνουν περιλαμβάνουν ό,τι κι αυτή. */
   scope: OfferScope;
 }) {
@@ -67,7 +67,7 @@ export function RecipeLinesDialog({ open, onOpenChange, onAdd, scope }: {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipe || !lines.length) return;
-    onAdd(lines, recipe.name);
+    onAdd(lines, recipe.name, recipe.id, recipe.kind);
     onOpenChange(false);
   };
 

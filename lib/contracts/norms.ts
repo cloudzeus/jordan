@@ -40,6 +40,21 @@ export async function normsFor(mtrls: number[], kind: RecipeKind): Promise<Mater
   return rows.map(dto).sort((a, b) => Number(a.mtrl != null) - Number(b.mtrl != null));
 }
 
+/**
+ * Ο ρόλος κάθε είδους, όπως τον ξέρουμε από τις συνταγές και τα πρότυπα: χωρίς αυτόν ο έλεγχος
+ * δεν μπορεί να πει «έβαλες πέτρα, όχι κόλλα» για γραμμές που δεν ήρθαν από συνταγή.
+ */
+export async function rolesFor(mtrls: number[]): Promise<Record<number, RecipeLineRole>> {
+  if (!mtrls.length) return {};
+  const [lines, norms] = await Promise.all([
+    prisma.installRecipeLine.findMany({ where: { mtrl: { in: mtrls }, role: { not: 'OTHER' } }, select: { mtrl: true, role: true } }),
+    prisma.materialNorm.findMany({ where: { mtrl: { in: mtrls } }, select: { mtrl: true, role: true } }),
+  ]);
+  const out: Record<number, RecipeLineRole> = {};
+  for (const r of [...lines, ...norms]) if (r.mtrl != null) out[r.mtrl] = r.role as RecipeLineRole;
+  return out;
+}
+
 export const normInput = z.object({
   id: z.string().min(1).max(64).nullish(),
   mtrl: z.coerce.number().int().positive().nullish().transform((v) => v ?? null),

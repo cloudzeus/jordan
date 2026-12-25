@@ -15,11 +15,26 @@ import { addWorkdays, durationLabel, schedule } from '@/lib/project-tasks-core';
 import type { PlanRoom } from '@/lib/floorplan/saved';
 import { cn } from '@/lib/utils';
 
+/** «Εργασία»: η απομονωμένη δουλειά μέσα σε έναν χώρο, ΚΑΙ η εργασία του χρονοδιαγράμματος. */
 export type EditorTask = {
   key: string; name: string; description: string | null; durationValue: number; durationUnit: 'DAYS' | 'HOURS';
   startDate: string | null; dependsOn: string[]; roomId: string | null; customerVisible: boolean; photoFileIds: string[];
   projectTaskId?: string | null;
+  /** Ο χώρος εφαρμογής, το συνεργείο και η αμοιβή του για ΑΥΤΗ την εργασία. */
+  areaKey: string | null; partyKey: string | null; crewFee: number | null;
+  /** Το κύριο υλικό ή η συνταγή τοποθέτησής του. */
+  material: { type: 'recipe'; recipeId: string; label: string } | { type: 'item'; mtrl: number; code: string; label: string } | null;
+  deliverables: string[];
+  /** Εξωτερική δουλειά που θέλει καλό καιρό, και το διάστημα που θέλουμε να γίνει. */
+  weatherDependent: boolean; wantedFrom: string | null; wantedTo: string | null;
 };
+/** Νέα εργασία με όλα τα πεδία στη θέση τους — μία πηγή για κάθε σημείο που φτιάχνει εργασία. */
+export const newWork = (key: string, t: Partial<EditorTask> = {}): EditorTask => ({
+  key, name: '', description: null, durationValue: 1, durationUnit: 'DAYS', startDate: null, dependsOn: [], roomId: null,
+  customerVisible: true, photoFileIds: [], areaKey: null, partyKey: null, crewFee: null, material: null, deliverables: [],
+  weatherDependent: false, wantedFrom: null, wantedTo: null, ...t,
+});
+
 export type TemplateOption = { id: string; name: string; items: { key: string; name: string; description: string | null; offsetDays: number; durationValue: number; durationUnit: string; dependsOn: string[]; customerVisible: boolean }[] };
 
 const ITEM = 'cursor-pointer gap-2 text-(length:--fs-12)';
@@ -48,17 +63,17 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
   const set = (key: string, patch: Partial<EditorTask>) => onChange(tasks.map((t) => (t.key === key ? { ...t, ...patch } : t)));
   const remove = (key: string) => onChange(tasks.filter((t) => t.key !== key).map((t) => ({ ...t, dependsOn: t.dependsOn.filter((d) => d !== key) })));
   const add = (t: Partial<EditorTask> = {}) => {
-    const n: EditorTask = { key: uid(), name: '', description: null, durationValue: 1, durationUnit: 'DAYS', startDate: null, dependsOn: [], roomId: null, customerVisible: true, photoFileIds: [], ...t };
+    const n = newWork(uid(), t);
     onChange([...tasks, n]);
     setEditing(n.key);
   };
   // Template: τα offsets γίνονται ημερομηνίες από την έναρξη· οι εξαρτήσεις περνούν με νέα keys.
   const fromTemplate = (tpl: TemplateOption) => {
     const keys = new Map(tpl.items.map((i) => [i.key, uid()]));
-    onChange([...tasks, ...tpl.items.map((i) => ({
-      key: keys.get(i.key)!, name: i.name, description: i.description, durationValue: i.durationValue, durationUnit: (i.durationUnit === 'HOURS' ? 'HOURS' : 'DAYS') as EditorTask['durationUnit'],
+    onChange([...tasks, ...tpl.items.map((i) => newWork(keys.get(i.key)!, {
+      name: i.name, description: i.description, durationValue: i.durationValue, durationUnit: (i.durationUnit === 'HOURS' ? 'HOURS' : 'DAYS') as EditorTask['durationUnit'],
       startDate: i.dependsOn.length ? null : addWorkdays(base, Math.max(0, i.offsetDays)),
-      dependsOn: i.dependsOn.map((d) => keys.get(d)).filter((x): x is string => !!x), roomId: null, customerVisible: i.customerVisible, photoFileIds: [],
+      dependsOn: i.dependsOn.map((d) => keys.get(d)).filter((x): x is string => !!x), customerVisible: i.customerVisible,
     }))]);
   };
   // Μία εργασία τοποθέτησης ανά χώρο με υλικό, η μία μετά την άλλη.
@@ -66,7 +81,7 @@ export function ScheduleSection({ tasks, rooms, start, today, templates, readOnl
     const todo = rooms.filter((r) => r.material && !tasks.some((t) => t.roomId === r.id));
     let prev: string | null = tasks.length ? tasks[tasks.length - 1].key : null;
     const out: EditorTask[] = todo.map((r) => {
-      const t: EditorTask = { key: uid(), name: `Τοποθέτηση: ${r.name}`, description: r.material ? `Υλικό: ${r.material.label}` : null, durationValue: roomDays(r), durationUnit: 'DAYS', startDate: null, dependsOn: prev ? [prev] : [], roomId: r.id, customerVisible: true, photoFileIds: [] };
+      const t = newWork(uid(), { name: `Τοποθέτηση: ${r.name}`, description: r.material ? `Υλικό: ${r.material.label}` : null, durationValue: roomDays(r), dependsOn: prev ? [prev] : [], roomId: r.id });
       prev = t.key;
       return t;
     });

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requirePermission } from '@/lib/rbac';
 import { logAudit } from '@/lib/audit';
 import { RECIPE_KINDS, type RecipeKind } from '@/lib/install-recipes-core';
-import { deleteNorm, normInput, normsFor, seedNormsFromRecipes, upsertNorm } from '@/lib/contracts/norms';
+import { deleteNorm, normInput, normsFor, rolesFor, seedNormsFromRecipes, upsertNorm } from '@/lib/contracts/norms';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,8 @@ export async function GET(req: Request) {
   const kind = u.searchParams.get('kind') as RecipeKind | null;
   if (!kind || !(RECIPE_KINDS as readonly string[]).includes(kind)) return bad('Άγνωστο είδος υλικού');
   const mtrls = (u.searchParams.get('mtrls') ?? '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0);
-  return NextResponse.json({ norms: await normsFor(mtrls, kind) });
+  const [norms, roles] = await Promise.all([normsFor(mtrls, kind), rolesFor(mtrls)]);
+  return NextResponse.json({ norms, roles });
 }
 
 // POST — νέο ή διορθωμένο πρότυπο· `seed` σπέρνει από τις συνταγές.
