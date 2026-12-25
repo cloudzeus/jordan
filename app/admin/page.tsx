@@ -67,15 +67,16 @@ export default async function AdminHomePage() {
   }
   const icons = Object.fromEntries(allowed.map((w) => [w.id, ICON[w.id]]));
 
-  const first = user.name?.split(' ')[0] ?? user.email;
+  // Η επικεφαλίδα ονομάζει ΤΟ ΠΛΑΙΣΙΟ, όχι τον χρήστη: ο χρήστης ξέρει ποιος είναι και το
+  // «Καλώς ήρθες, Giannis» έπιανε τη θέση του τίτλου χωρίς να λέει σε ποια σελίδα βρίσκεται.
   const today = new Intl.DateTimeFormat('el-GR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Athens' }).format(new Date());
 
   return (
     <div className="w-full">
       <PageHeader
         icon={<FiActivity />}
-        title={`Καλώς ήρθες, ${first}`}
-        description={`${today.charAt(0).toUpperCase()}${today.slice(1)} — η μέρα σου με μια ματιά`}
+        title="Πίνακας ελέγχου"
+        description={`${today.charAt(0).toUpperCase()}${today.slice(1)}`}
         helpAnchor="admin-home"
       />
       <DashboardGrid initial={layout} custom={custom} meta={meta} icons={icons} nodes={nodes} />

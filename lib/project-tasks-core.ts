@@ -330,7 +330,7 @@ export const partyKindLabel = (k: string) => PARTY_KINDS.find((p) => p.key === k
 /** «YYYY-MM-DD» από Date @db.Date (UTC μεσάνυχτα). */
 export const dateOnly = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
-// ── Όλες οι εργασίες (σελίδα Operations → Εργασίες): φίλτρα & ομαδοποίηση ανά έργο ──────────────
+// ── Όλες οι εργασίες (σελίδα Λειτουργία → Εργασίες): φίλτρα & ομαδοποίηση ανά έργο ──────────────
 export type AllTaskRow = {
   id: string; prjc: number; projectCode: string; projectName: string; name: string;
   progress: number; durationValue: number; durationUnit: string;

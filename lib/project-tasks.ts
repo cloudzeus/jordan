@@ -123,7 +123,7 @@ export async function listTasks(prjc: number) {
 export type AllTaskView = TaskView & { projectCode: string; projectName: string; projectActive: boolean; start: string; end: string; conflict: boolean };
 
 /**
- * Όλες οι εργασίες όλων των έργων (σελίδα Operations → Εργασίες). Μόνο η βάση της εφαρμογής —
+ * Όλες οι εργασίες όλων των έργων (σελίδα Λειτουργία → Εργασίες). Μόνο η βάση της εφαρμογής —
  * κανένα ζωντανό SoftOne· ένα query για εργασίες, ένα για έργα, ένα ανά είδος εμπλεκομένου.
  */
 export async function listAllTasks(): Promise<AllTaskView[]> {

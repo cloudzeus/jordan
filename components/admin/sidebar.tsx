@@ -63,7 +63,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Operations',
+    label: 'Λειτουργία',
     items: [
       { href: '/admin/projects', label: 'Έργα', icon: FiBriefcase, permissions: ['projects.read'] },
       { href: '/admin/projects/contracts', label: 'Συμβάσεις & Προσφορές', icon: FiFileText, permissions: ['projects.read'], badgeKey: 'contractInbox' },
@@ -130,7 +130,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Access control',
+    label: 'Πρόσβαση & ρόλοι',
     items: [
       { href: '/admin/users', label: 'Χρήστες', icon: FiUsers, permissions: ['users.read'], badgeKey: 'pendingUsers' },
       { href: '/admin/roles', label: 'Ρόλοι', icon: FiShield, permissions: ['roles.read'] },
@@ -400,7 +400,7 @@ export function AdminSidebar({ user, roleName, roleKey, locale, permissionKeys, 
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-(length:--fs-12) font-medium text-foreground">{user.name ?? user.email ?? 'User'}</p>
-              <p className="truncate text-(length:--fs-10) uppercase tracking-wide text-muted-foreground">{roleName.toLowerCase()}</p>
+              <p className="truncate text-(length:--fs-10) text-muted-foreground">{roleName}</p>
             </div>
           )}
           <Link
@@ -512,7 +512,7 @@ export function AdminBottomNav({ permissionKeys, roleKey, roleName, user, badges
             <div className="flex shrink-0 items-center gap-2.5 border-t border-sidebar-border px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-(length:--fs-13) font-medium text-foreground">{user.name ?? user.email ?? 'User'}</p>
-                <p className="truncate text-(length:--fs-11) uppercase tracking-wide text-muted-foreground">{roleName.toLowerCase()}</p>
+                <p className="truncate text-(length:--fs-11) text-muted-foreground">{roleName}</p>
               </div>
               <Link href="/api/auth/signout" className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-(length:--fs-13) font-medium text-muted-foreground hover:bg-(--cx-hover) hover:text-foreground">
                 <FiLogOut className="size-4" /> Αποσύνδεση

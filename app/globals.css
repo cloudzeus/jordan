@@ -168,10 +168,13 @@ body {
   transition-duration: var(--cx-duration);
   transition-timing-function: var(--cx-ease);
 }
+/* Ετικέτα ομάδας μενού: ΚΕΦΑΛΑΙΑ και μαύρα — επιλογή του ιδιοκτήτη, ώστε οι ομάδες να
+   ξεχωρίζουν καθαρά από τα στοιχεία τους. Η αραίωση μένει: κεφαλαία σε τόσο μικρό μέγεθος
+   χωρίς letter-spacing κολλάνε μεταξύ τους. Μέγεθος σε token, ακολουθεί τη ρίζα (89.29%). */
 @utility cx-eyebrow {
-  font-size: 10px; line-height: 1.2; font-weight: 600;
-  text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--muted-foreground);
+  font-size: var(--fs-10); line-height: 1.2; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--foreground);
 }
 @utility cx-card {
   background: var(--card);
@@ -206,7 +209,7 @@ body {
    Wiki content — friendly UX
    =========================== */
 
-.wiki-content { color: #1e293b; font-size: 15px; line-height: 1.7; }
+.wiki-content { color: #1e293b; font-size: var(--fs-15); line-height: 1.7; }
 .wiki-content p { margin: 0.85rem 0; color: #1e293b; }
 .wiki-content strong { color: #0f172a; font-weight: 600; }
 .wiki-content li { color: #1e293b; }

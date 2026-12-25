@@ -161,7 +161,7 @@ export function ItemUnitSetupPanel({
       tone="amber" icon={<FiBox />} title="Μονάδες μέτρησης"
       aside={(
         <Button type="button" variant="outline" size="sm" className="h-7 text-(length:--fs-11)" disabled={!ids || baseLocked && originalUnit1 !== ids?.sqm}
-          title={!ids ? 'Λείπουν οι μονάδες Παλέτα / Container / Τετραγωνικά μέτρα — φτιάξε τες στο Operations → Μονάδες μέτρησης' : baseLocked && originalUnit1 !== ids?.sqm ? 'Η βασική μονάδα είναι κλειδωμένη (το είδος έχει κινήσεις) και δεν είναι τ.μ.' : undefined}
+          title={!ids ? 'Λείπουν οι μονάδες Παλέτα / Container / Τετραγωνικά μέτρα — φτιάξε τες στο Λειτουργία → Μονάδες μέτρησης' : baseLocked && originalUnit1 !== ids?.sqm ? 'Η βασική μονάδα είναι κλειδωμένη (το είδος έχει κινήσεις) και δεν είναι τ.μ.' : undefined}
           onClick={() => setPreset({ sqmPerPallet: setup.unit2 === ids?.pallet && setup.ratio2 ? fmtNum(setup.ratio2) : '', palletsPerContainer: setup.unitBuy === ids?.container && setup.ratio2 ? fmtNum(setup.buyRatio / setup.ratio2) : '' })}
         >
           <FiZap className="mr-1 size-3" aria-hidden /> Container → Παλέτα → τ.μ.

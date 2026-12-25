@@ -22,7 +22,14 @@ import { PHASES } from '@/lib/project-tasks-core';
 const FOCUS = 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
 const ROW = `cx-transition -mx-1.5 flex min-h-[44px] items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-(--cx-hover) ${FOCUS}`;
 
-const eurCompact = (n: number) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', notation: Math.abs(n) >= 100_000 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(n) >= 100_000 ? 1 : 0 }).format(n);
+/**
+ * ΜΙΑ μορφή για κάθε ποσό του πίνακα: στρογγυλά ευρώ με διαχωριστικό χιλιάδων.
+ * Πριν άλλαζε μορφή στα 100.000 € (σύμπτυξη σε «230,5 χιλ. €»), οπότε στην ΙΔΙΑ σειρά
+ * πλακιδίων στέκονταν δίπλα-δίπλα «40.468 €» και «230,5 χιλ. €»: δύο μορφές, που ο
+ * αναγνώστης δεν μπορεί να συγκρίνει με το μάτι. Η σύμπτυξη μένει μόνο στους ΑΞΟΝΕΣ των
+ * γραφημάτων, όπου ο χώρος είναι πραγματικά λίγος.
+ */
+const eurRound = (n: number) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
 const dateTime = (iso: string) => new Intl.DateTimeFormat('el-GR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Athens' }).format(new Date(iso));
 const shortDate = (ymd: string) => new Intl.DateTimeFormat('el-GR', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`));
 const hhmm = (iso: string) => new Intl.DateTimeFormat('el-GR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Athens' }).format(new Date(iso));
@@ -74,7 +81,7 @@ function Delta({ cur, prev, vs, invert = false }: { cur: number; prev: number; v
     <span className="inline-flex flex-wrap items-center gap-1">
       <span className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-px font-semibold ${cls}`}>
         <Icon aria-hidden className="size-3" />
-        <span className="tabular-nums">{pct == null ? `${cur > prev ? '+' : '−'}${eurCompact(Math.abs(cur - prev))}` : fmtPct(Math.abs(pct), Math.abs(pct) < 10 ? 1 : 0)}</span>
+        <span className="tabular-nums">{pct == null ? `${cur > prev ? '+' : '−'}${eurRound(Math.abs(cur - prev))}` : fmtPct(Math.abs(pct), Math.abs(pct) < 10 ? 1 : 0)}</span>
       </span>
       <span className="text-muted-foreground">έναντι {vs}</span>
     </span>
@@ -133,20 +140,20 @@ export function FinanceKpisWidget() {
     return (
       <>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
-          <Tile label={`Τιμολογήσεις ${cur.label}`} value={eurCompact(mtd.cur.revenue)} trend={<Sparkline values={f.months.map((m) => m.revenue)} label="Τιμολογήσεις 12 μηνών" />}>
+          <Tile label={`Τιμολογήσεις ${cur.label}`} value={eurRound(mtd.cur.revenue)} trend={<Sparkline values={f.months.map((m) => m.revenue)} label="Τιμολογήσεις 12 μηνών" />}>
             <Delta cur={mtd.cur.revenue} prev={mtd.prev.revenue} vs={vs} />
           </Tile>
-          <Tile label={`Εισπράξεις ${cur.label}`} value={eurCompact(mtd.cur.collected)} trend={<Sparkline values={f.months.map((m) => m.collected)} label="Εισπράξεις 12 μηνών" />}>
+          <Tile label={`Εισπράξεις ${cur.label}`} value={eurRound(mtd.cur.collected)} trend={<Sparkline values={f.months.map((m) => m.collected)} label="Εισπράξεις 12 μηνών" />}>
             <Delta cur={mtd.cur.collected} prev={mtd.prev.collected} vs={vs} />
           </Tile>
-          <Tile label="Ανοιχτό υπόλοιπο πελατών" value={eurCompact(f.totals.open)}>
+          <Tile label="Ανοιχτό υπόλοιπο πελατών" value={eurRound(f.totals.open)}>
             <span className={over90 > 0 ? 'font-medium dash-text-bad' : 'text-muted-foreground'}>
-              {over90 > 0 ? <><FiAlertTriangle aria-hidden className="mr-1 inline size-3 align-[-1px]" />{eurCompact(over90)} πάνω από 90 ημέρες</> : 'Τίποτα πάνω από 90 ημέρες'}
+              {over90 > 0 ? <><FiAlertTriangle aria-hidden className="mr-1 inline size-3 align-[-1px]" />{eurRound(over90)} πάνω από 90 ημέρες</> : 'Τίποτα πάνω από 90 ημέρες'}
             </span>
-            {f.totals.advances > 0 && <span className="block text-muted-foreground">Εισπράξεις πάνω από την τιμολόγηση {eurCompact(f.totals.advances)}</span>}
+            {f.totals.advances > 0 && <span className="block text-muted-foreground">Εισπράξεις πάνω από την τιμολόγηση {eurRound(f.totals.advances)}</span>}
           </Tile>
-          <Tile label="Καθαρό κέρδος έργων" value={eurCompact(f.totals.netProfit)}>
-            <span className="text-muted-foreground">Περιθώριο {f.totals.marginPct == null ? '—' : fmtPct(f.totals.marginPct, 1)} σε τιμολογήσεις {eurCompact(f.totals.revenue)}</span>
+          <Tile label="Καθαρό κέρδος έργων" value={eurRound(f.totals.netProfit)}>
+            <span className="text-muted-foreground">Περιθώριο {f.totals.marginPct == null ? '—' : fmtPct(f.totals.marginPct, 1)} σε τιμολογήσεις {eurRound(f.totals.revenue)}</span>
           </Tile>
           <Tile label="Έργα σε κίνδυνο" value={fmtInt(f.riskCount)}>
             <span className="text-muted-foreground">ζημιά ή χαμηλό περιθώριο, από {fmtInt(f.projects)} έργα{f.issuesOnly ? ` · ${fmtInt(f.issuesOnly)} ακόμη με ελλείψεις δεδομένων` : ''}</span>
@@ -171,7 +178,7 @@ export function RevenueChartWidget() {
           format="eur"
         />
         <p className="mt-2 text-(length:--fs-12) text-muted-foreground">
-          12 μήνες: τιμολογήσεις <strong className="font-semibold text-foreground">{eurCompact(rev)}</strong> · κόστος <strong className="font-semibold text-foreground">{eurCompact(cost)}</strong> · διαφορά <strong className="font-semibold text-foreground">{eurCompact(rev - cost)}</strong>
+          12 μήνες: τιμολογήσεις <strong className="font-semibold text-foreground">{eurRound(rev)}</strong> · κόστος <strong className="font-semibold text-foreground">{eurRound(cost)}</strong> · διαφορά <strong className="font-semibold text-foreground">{eurRound(rev - cost)}</strong>
         </p>
         <Stamp iso={f.computedAt} href="/admin/projects" />
       </>
@@ -186,9 +193,9 @@ export function AgeingWidget() {
     if (total <= 0) return <><Empty>Δεν υπάρχουν ανείσπρακτα τιμολόγια έργων.</Empty><Stamp iso={f.computedAt} href="/admin/projects" /></>;
     return (
       <>
-        <Big value={eurCompact(total)} label="ανείσπρακτα συνολικά" />
+        <Big value={eurRound(total)} label="ανείσπρακτα συνολικά" />
         <div className="mt-3">
-          <BarRows caption="Ανείσπρακτα ανά ηλικία τιμολογίου" rows={f.ageing.map((b) => ({ label: b.label, value: b.amount }))} format="eurCompact" />
+          <BarRows caption="Ανείσπρακτα ανά ηλικία τιμολογίου" rows={f.ageing.map((b) => ({ label: b.label, value: b.amount }))} format="eurRound" />
         </div>
         <Stamp iso={f.computedAt} href="/admin/projects" />
       </>
@@ -224,7 +231,7 @@ export function ProjectsRiskWidget() {
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className={`text-(length:--fs-13) font-semibold tabular-nums ${r.netProfit < 0 ? 'dash-text-bad' : 'text-foreground'}`}>{eurCompact(r.netProfit)}</div>
+                  <div className={`text-(length:--fs-13) font-semibold tabular-nums ${r.netProfit < 0 ? 'dash-text-bad' : 'text-foreground'}`}>{eurRound(r.netProfit)}</div>
                   <div className="text-(length:--fs-11) text-muted-foreground">{r.marginPct == null ? 'χωρίς έσοδα' : `περιθώριο ${fmtPct(r.marginPct, 1)}`}</div>
                 </div>
                 <FiChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />

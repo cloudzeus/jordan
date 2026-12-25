@@ -412,7 +412,7 @@ export function OfferWizard({ open, onOpenChange, offerId, onDone }: {
           <strong>Ενημέρωση και των μονάδων των ειδών στο SoftOne</strong> — σε κάθε είδος: Μ.Μ.2 = Παλέτα (τα τ.μ. του), Μονάδα αγορών = Container ({fmt(capacity) || '…'} παλέτες).
           {rows.some((r) => r.hasMovements) && <span className="block text-amber-800">Το είδος έχει παραστατικά — το SoftOne δεν επιτρέπει αλλαγή της Μ.Μ.2· θα ενημερωθεί μόνο η μονάδα αγορών ({rows.filter((r) => r.hasMovements).map((r) => r.code).join(', ')}).</span>}
           <span className="block text-muted-foreground">Η προσφορά δεν εξαρτάται από αυτό: αν το SoftOne αρνηθεί, αποθηκεύεται κανονικά με προειδοποίηση.</span>
-          {!ids && <span className="block text-muted-foreground">Λείπουν οι μονάδες Παλέτα/Container — φτιάξε τες στο Operations → Μονάδες μέτρησης.</span>}
+          {!ids && <span className="block text-muted-foreground">Λείπουν οι μονάδες Παλέτα/Container — φτιάξε τες στο Λειτουργία → Μονάδες μέτρησης.</span>}
         </span>
       </label>
     </div>

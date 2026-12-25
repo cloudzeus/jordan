@@ -9,7 +9,7 @@ import { contractInbox } from '@/lib/contracts/inbox';
 
 export const dynamic = 'force-dynamic';
 
-// Συμβάσεις & Προσφορές έργων (Operations → Έργα). Δικά μας δεδομένα — όχι SoftOne.
+// Συμβάσεις & Προσφορές έργων (Λειτουργία → Έργα). Δικά μας δεδομένα — όχι SoftOne.
 export default async function ContractsPage() {
   await requirePermission('projects.read');
   const [rows, canManage, inbox] = await Promise.all([listContracts(), hasPermission('projects.manage'), contractInbox().catch(() => [])]);

@@ -10,10 +10,17 @@ import { niceMax } from '@/lib/dashboard/series';
 export type Series = { key: string; name: string; color: string };
 
 /** Οι μορφές περνούν ως όνομα: συναρτήσεις δεν περνούν από server σε client component. */
-export type FormatKey = 'eur' | 'eurCompact' | 'int';
+export type FormatKey = 'eur' | 'eurRound' | 'int';
+  /**
+   * ΜΙΑ μορφή για κάθε ποσό του πίνακα: στρογγυλά ευρώ με διαχωριστικό χιλιάδων.
+   * Πριν άλλαζε μορφή στα 100.000 € (σύμπτυξη σε «230,5 χιλ. €»), οπότε στην ΙΔΙΑ σειρά
+   * πλακιδίων στέκονταν δίπλα-δίπλα «40.468 €» και «230,5 χιλ. €»: δύο μορφές, που ο
+   * αναγνώστης δεν μπορεί να συγκρίνει με το μάτι. Η σύμπτυξη μένει μόνο στους ΑΞΟΝΕΣ των
+   * γραφημάτων, όπου ο χώρος είναι πραγματικά λίγος.
+   */
 const FORMATS: Record<FormatKey, (n: number) => string> = {
   eur: (n) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(n),
-  eurCompact: (n) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', notation: Math.abs(n) >= 100_000 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(n) >= 100_000 ? 1 : 0 }).format(n),
+  eurRound: (n) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n),
   int: (n) => new Intl.NumberFormat('el-GR', { maximumFractionDigits: 0 }).format(n),
 };
 export type ColumnPoint = { label: string; values: number[] };
@@ -84,6 +91,13 @@ export function ColumnChart({
   const groupW = barW * k + (k - 1) * 2;
   const tickVals = [...ticks(hi), ...(lo < 0 ? ticks(-lo).slice(1).map((t) => -t) : [])];
   const labelStep = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(innerW / 44))));
+  /**
+   * Οι ετικέτες του άξονα μετρούν ΑΝΑΠΟΔΑ, από την τελευταία στήλη: η πιο πρόσφατη περίοδος
+   * είναι αυτή που διαβάζει κανείς πρώτη και πρέπει πάντα να έχει ετικέτα. Πριν σχεδιαζόταν
+   * επιπλέον της σειράς (`i % labelStep === 0 || i === n - 1`), οπότε κολλούσε πάνω στην
+   * προηγούμενη: «Νοε 26» και «Δεκ 26» τυπώνονταν το ένα μέσα στο άλλο.
+   */
+  const showLabel = (i: number) => (n - 1 - i) % labelStep === 0;
   const compact = new Intl.NumberFormat('el-GR', { notation: 'compact', maximumFractionDigits: 1 });
 
   const empty = all.every((v) => v === 0);
@@ -117,7 +131,7 @@ export function ColumnChart({
                       fillOpacity={hover == null || active ? (highlightLast && i !== n - 1 && hover == null ? 0.55 : 1) : 0.35}
                     />
                   ))}
-                  {(i % labelStep === 0 || i === n - 1) && (
+                  {showLabel(i) && (
                     <text x={padL + slot * i + slot / 2} y={H - 6} textAnchor="middle" fontSize={10} fill="var(--viz-axis)">{p.label}</text>
                   )}
                   {/* Στόχος hover/focus: όλο το slot, όχι μόνο η στήλη. */}
