@@ -11,24 +11,29 @@ export const RECIPE_KIND_META: Record<RecipeKind, { label: string; plural: strin
   MOSAIC: { label: 'Μωσαϊκό', plural: 'Μωσαϊκά', color: '#7C3AED' },
 };
 
-// ── Τι περιλαμβάνει η προσφορά (4 σενάρια) ────────────────────────────────────────────────────
-// Η ίδια συνταγή δίνει διαφορετικές γραμμές ανάλογα με το τι πουλάμε: μόνο το κύριο υλικό, μαζί με
-// τα υλικά εγκατάστασης, με ή χωρίς την εργασία. Τα σενάρια είναι προκαθορισμένοι συνδυασμοί των
-// τριών διακοπτών — ο τύπος της σύμβασης (PRODUCT / PRODUCT_INSTALL) προκύπτει από αυτούς.
-export const OFFER_SCOPES = ['MATERIAL', 'MATERIAL_PLUS', 'FULL', 'NO_ACCESSORIES'] as const;
+// ── Τι πουλάμε (3 σενάρια) ─────────────────────────────────────────────────────────────────────
+// Η ίδια συνταγή δίνει διαφορετικές γραμμές ανάλογα με το τι πουλάμε. Τα σενάρια είναι προκαθορισμένοι
+// συνδυασμοί των τριών διακοπτών — ο τύπος της σύμβασης (PRODUCT / PRODUCT_INSTALL) προκύπτει από αυτούς.
+export const OFFER_SCOPES = ['MATERIAL', 'FULL', 'NO_ACCESSORIES'] as const;
 export type OfferScope = (typeof OFFER_SCOPES)[number];
 export type ScopeInclude = { material: boolean; accessories: boolean; labor: boolean };
 
-export const SCOPE_META: Record<OfferScope, { n: 1 | 2 | 3 | 4; label: string; hint: string; include: ScopeInclude }> = {
-  MATERIAL: { n: 1, label: 'Μόνο υλικά', hint: 'Πέτρα, τσιμεντοκονία, πλακάκια — τίποτε άλλο', include: { material: true, accessories: false, labor: false } },
-  MATERIAL_PLUS: { n: 2, label: 'Υλικά + υλικά εγκατάστασης', hint: 'Μαζί με κόλλες, αρμόστοκους και αστάρια της συνταγής, χωρίς εργασία', include: { material: true, accessories: true, labor: false } },
-  FULL: { n: 3, label: 'Πλήρες', hint: 'Υλικά, υλικά εγκατάστασης και τοποθέτηση', include: { material: true, accessories: true, labor: true } },
-  NO_ACCESSORIES: { n: 4, label: 'Χωρίς υλικά εγκατάστασης', hint: 'Υλικά και τοποθέτηση — τα βοηθητικά τα προμηθεύεται ο πελάτης', include: { material: true, accessories: false, labor: true } },
+export const SCOPE_META: Record<OfferScope, { n: 1 | 2 | 3; label: string; hint: string; include: ScopeInclude }> = {
+  MATERIAL: { n: 1, label: 'Μόνο το προϊόν', hint: 'Πέτρα, τσιμεντοκονία, πλακάκια — τίποτε άλλο', include: { material: true, accessories: false, labor: false } },
+  FULL: { n: 2, label: 'Προϊόν + υλικά + τοποθέτηση', hint: 'Τα δικά μας υλικά εγκατάστασης και η τοποθέτηση', include: { material: true, accessories: true, labor: true } },
+  NO_ACCESSORIES: { n: 3, label: 'Προϊόν + συνεργείο με δικά του υλικά', hint: 'Το συνεργείο φέρνει κόλλες, αρμόστοκους και αστάρια', include: { material: true, accessories: false, labor: true } },
+};
+
+/** Σενάριο που αποσύρθηκε από τον επιλογέα· μένει μόνο για προσφορές που το είχαν ήδη αποθηκευμένο. */
+const RETIRED_SCOPES: Record<string, ScopeInclude> = {
+  MATERIAL_PLUS: { material: true, accessories: true, labor: false },
 };
 
 export const isOfferScope = (v: unknown): v is OfferScope => typeof v === 'string' && (OFFER_SCOPES as readonly string[]).includes(v);
 /** Οι τρεις διακόπτες του σεναρίου· άγνωστη τιμή → πλήρες (η ασφαλής προεπιλογή: τίποτα δεν κρύβεται). */
-export const scopeInclude = (scope: string | null | undefined): ScopeInclude => (isOfferScope(scope) ? SCOPE_META[scope] : SCOPE_META.FULL).include;
+export const scopeInclude = (scope: string | null | undefined): ScopeInclude =>
+  isOfferScope(scope) ? SCOPE_META[scope].include
+    : (typeof scope === 'string' ? RETIRED_SCOPES[scope] : null) ?? SCOPE_META.FULL.include;
 /** Το σενάριο που αντιστοιχεί σε τρεις διακόπτες (για τον επιλογέα), αν υπάρχει. */
 export const scopeOf = (inc: ScopeInclude): OfferScope | null =>
   OFFER_SCOPES.find((k) => {
@@ -39,7 +44,10 @@ export const scopeOf = (inc: ScopeInclude): OfferScope | null =>
 export function scopeExcluded(scope: string | null | undefined): string[] {
   const inc = scopeInclude(scope);
   return [
-    inc.accessories ? null : 'τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια)',
+    // Στο «με δικά του υλικά» τα βοηθητικά τα φέρνει το συνεργείο: ο πελάτης δεν πρέπει να τα αγοράσει.
+    inc.accessories ? null
+      : scope === 'NO_ACCESSORIES' ? 'τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια) — τα προμηθεύεται το συνεργείο'
+      : 'τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια)',
     inc.labor ? null : 'η εργασία τοποθέτησης',
   ].filter((x): x is string => x !== null);
 }

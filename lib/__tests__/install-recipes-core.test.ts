@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { includedCost, lineCostPerSqm, lineQtyWithWaste, parseDecimal, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
+import { OFFER_SCOPES, includedCost, lineCostPerSqm, lineQtyWithWaste, parseDecimal, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
 
 const recipe = {
   mtrlName: 'Πλακάκι 60x60',
@@ -80,13 +80,7 @@ describe('συνταγή → γραμμές προσφοράς', () => {
     expect(l[0]).toMatchObject({ kind: 'MATERIAL', mtrl: 10, qty: 110, unitPrice: 20 });
   });
 
-  it('σενάριο 2 — υλικά και υλικά εγκατάστασης, χωρίς εργασία', () => {
-    const l = recipeToOfferLines(r, 100, { markupPct: 0, mode: 'detailed', scope: 'MATERIAL_PLUS' });
-    expect(l.map((x) => x.kind)).toEqual(['MATERIAL', 'MATERIAL']);
-    expect(l.some((x) => x.kind === 'SERVICE')).toBe(false);
-  });
-
-  it('σενάριο 4 — υλικά και εργασία, χωρίς τα βοηθητικά', () => {
+  it('σενάριο 3 — προϊόν και τοποθέτηση, τα βοηθητικά τα φέρνει το συνεργείο', () => {
     const l = recipeToOfferLines(r, 100, { markupPct: 0, mode: 'detailed', scope: 'NO_ACCESSORIES' });
     expect(l).toHaveLength(2);
     expect(l[0]).toMatchObject({ mtrl: 10 });
@@ -128,7 +122,15 @@ describe('σενάρια προσφοράς', () => {
   it('τι δεν περιλαμβάνεται, για το έγγραφο του πελάτη', () => {
     expect(scopeExcluded('FULL')).toEqual([]);
     expect(scopeExcluded('MATERIAL')).toHaveLength(2);
-    expect(scopeExcluded('NO_ACCESSORIES')).toEqual(['τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια)']);
+    // Στο σενάριο «με δικά του υλικά» τα βοηθητικά τα φέρνει το συνεργείο — ο πελάτης δεν τα αγοράζει.
+    expect(scopeExcluded('NO_ACCESSORIES')).toEqual(['τα υλικά εγκατάστασης (κόλλες, αρμόστοκοι, αστάρια) — τα προμηθεύεται το συνεργείο']);
+  });
+
+  it('τρία σενάρια στον επιλογέα· το αποσυρμένο κρατά τη σημασία του', () => {
+    expect(OFFER_SCOPES).toEqual(['MATERIAL', 'FULL', 'NO_ACCESSORIES']);
+    // Προσφορά αποθηκευμένη πριν την απόσυρση: δεν γίνεται σιωπηλά «πλήρης».
+    expect(scopeInclude('MATERIAL_PLUS')).toEqual({ material: true, accessories: true, labor: false });
+    expect(scopeOf({ material: true, accessories: true, labor: false })).toBeNull();
   });
 
   it('κόστος/m² μόνο των μερών που πουλάμε', () => {

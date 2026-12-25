@@ -66,12 +66,17 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
                 const d = rfpDefaults(c, { name: t.name || 'Εργασία', areaName: area, description: t.description, deliverables: t.deliverables });
                 return { id: t.key, label: area ? `${t.name || 'Εργασία'} · ${area}` : (t.name || 'Εργασία'), title: d.title, scope: d.scope };
               })} />
-          ) : null} />
-        <DocumentsPanel contract={c} canManage={canManage} />
-        {['ACCEPTED', 'ACTIVE', 'COMPLETED'].includes(c.status) ? <MilestonesProgress contract={c} canManage={canManage && c.status !== 'COMPLETED'} /> : null}
-        {c.prjc && c.stage !== 'OFFER' && (c.status === 'ACTIVE' || c.status === 'COMPLETED' || budget.lines > 0) ? <BudgetPanel contractId={c.id} prjc={c.prjc} state={budget} canManage={canManage && !closed} /> : null}
-        <HistoryPanel entries={history} fileName={c.ref} />
-        <RevisionsPanel contractId={c.id} current={c.revision} currentGross={c.totals.gross} revisions={revisions} canManage={canManage && !closed} canRestore={c.stage === 'OFFER' && ['DRAFT', 'SENT'].includes(c.status)} />
+          ) : null}
+          buyPanel={c.prjc && c.stage !== 'OFFER' && (c.status === 'ACTIVE' || c.status === 'COMPLETED' || budget.lines > 0)
+            ? <BudgetPanel contractId={c.id} prjc={c.prjc} state={budget} canManage={canManage && !closed} /> : null}
+          docsPanel={(
+            <>
+              <DocumentsPanel contract={c} canManage={canManage} />
+              {['ACCEPTED', 'ACTIVE', 'COMPLETED'].includes(c.status) ? <MilestonesProgress contract={c} canManage={canManage && c.status !== 'COMPLETED'} /> : null}
+              <HistoryPanel entries={history} fileName={c.ref} />
+              <RevisionsPanel contractId={c.id} current={c.revision} currentGross={c.totals.gross} revisions={revisions} canManage={canManage && !closed} canRestore={c.stage === 'OFFER' && ['DRAFT', 'SENT'].includes(c.status)} />
+            </>
+          )} />
       </div>
     </div>
   );

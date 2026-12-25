@@ -125,6 +125,8 @@ function NumInput({ value, onValue, nullable = false, ...rest }: Omit<React.Comp
 }
 
 /** Ενότητα-βήμα: ήρεμη κάρτα με αριθμό (✓ όταν ολοκληρωθεί), τίτλο, μία γραμμή βοήθειας και ενέργειες. */
+type EditorTab = 'offer' | 'buy' | 'docs';
+
 function Section({ id, n, done, title, hint, actions, children, optional, collapsible, badge, open }: {
   id: string; n: number | null; done?: boolean; title: string; hint?: string; actions?: React.ReactNode; children: React.ReactNode; optional?: boolean;
   /** Accordion: κλειστή ενότητα με κεφαλίδα (τίτλος + σήμα) που ανοίγει με κλικ. */
@@ -204,7 +206,7 @@ function RowMenu({ label, children }: { label: string; children: React.ReactNode
 }
 
 // ── Editor ───────────────────────────────────────────────────────────────────────────────────────
-export function ContractEditor({ initial, staff, readOnly = false, customer = null, templates = [], today, notes = [], rfpPanel = null }: {
+export function ContractEditor({ initial, staff, readOnly = false, customer = null, templates = [], today, notes = [], rfpPanel = null, buyPanel = null, docsPanel = null }: {
   initial: ContractView | null; staff: Staff[]; readOnly?: boolean;
   /** Templates εργασιών για το χρονοδιάγραμμα. */
   templates?: TemplateOption[];
@@ -214,8 +216,12 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   notes?: NoteView[];
   /** Νέα προσφορά από το μενού του πελάτη ή του δυνητικού πελάτη: ο πελάτης ήδη επιλεγμένος. */
   customer?: { trdr: number | null; prospectId: number | null; name: string; email: string | null; phone: string | null } | null;
-  /** Τα αιτήματα προσφοράς συνεργείων (server component) — μπαίνουν στο βήμα του χρονοδιαγράμματος. */
+  /** Τα αιτήματα προσφοράς συνεργείων (server component) — στην καρτέλα «Τι αγοράζουμε». */
   rfpPanel?: React.ReactNode;
+  /** Ό,τι άλλο αφορά το κόστος (προϋπολογισμός έργου) — στην καρτέλα «Τι αγοράζουμε». */
+  buyPanel?: React.ReactNode;
+  /** Έγγραφα, εισπράξεις, ιστορικό, εκδόσεις — στην καρτέλα «Έγγραφα & πορεία». */
+  docsPanel?: React.ReactNode;
 }) {
   const router = useRouter();
   const [s, setS] = React.useState<State>(() => (initial ? fromView(initial)
@@ -551,27 +557,22 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   const siteFallback = initial?.siteLabel ?? null;
   const hasSite = !!s.site || !!siteFallback;
 
-  // ── Πρόοδος (δεξιά στήλη) ──
-  const steps = [
-    { id: 'c-basics', label: 'Έργο & πελάτης', done: !!s.title.trim() && !!(s.trdr || s.prospectId || s.customerName) && hasSite },
-    { id: 'c-rooms', label: 'Χώροι & εργασίες', done: s.areas.length > 0 && s.lines.length > 0 },
-    { id: 'c-text', label: 'Περιγραφή για τον πελάτη', done: !!(s.customerText?.trim() || s.summary.trim()) },
-    { id: 'c-pay', label: 'Πληρωμές', done: s.milestones.some((m) => !m.partyKey) && customerMs.ok },
-    { id: 'c-plan', label: 'Χρονοδιάγραμμα', done: s.tasks.length > 0, optional: true },
-    ...(crews ? [{ id: 'c-crews', label: 'Συνεργεία', done: s.parties.length > 0, optional: true }] : []),
+  // ── Οι τρεις ζώνες της προσφοράς ──
+  // Η προσφορά είναι μία σελίδα, όχι διαδρομή βημάτων: τι πουλάμε → η δουλειά → πόσα και πότε.
+  // Ο έλεγχος πληρότητας μένει, αλλά λέει μόνο τι λείπει· δεν είναι πλοήγηση.
+  const bands = [
+    { id: 'c-basics', label: 'Τι πουλάμε', done: !!s.title.trim() && !!(s.trdr || s.prospectId || s.customerName) && hasSite },
+    { id: 'c-rooms', label: 'Η δουλειά', done: s.areas.length > 0 && s.lines.length > 0 },
+    { id: 'c-pay', label: 'Πόσα και πότε', done: s.milestones.some((m) => !m.partyKey) && customerMs.ok },
   ];
-  const stepNo = (id: string) => steps.findIndex((x) => x.id === id) + 1;
-  const stepDone = (id: string) => steps.find((x) => x.id === id)?.done ?? false;
-  // Τι μένει: τα υποχρεωτικά βήματα που λείπουν, και οι χώροι χωρίς υλικό (δεν μπλοκάρουν, αλλά είναι δουλειά).
-  const todo = steps.filter((x) => !x.optional && !x.done);
+  const bandDone = (id: string) => bands.find((x) => x.id === id)?.done ?? false;
+  const todo = bands.filter((x) => !x.done);
   const roomsNoMaterial = s.areas.filter((a) => a.floorM2 + a.wallsM2 === 0).length + s.tasks.filter((t) => !t.areaKey).length;
-  // Τα βασικά στοιχεία ανοίγουν κλειστά ΜΟΝΟ αν ήταν πλήρη στο άνοιγμα — όχι ενώ πληκτρολογείς (θα έχανες το focus).
-  const [basicsFolded] = React.useState(() => !!initial && steps[0].done);
-  // Απλοποιημένη πλοήγηση: ΕΝΑ βήμα τη φορά. Οι ενότητες μένουν mounted (απλώς κρύβονται) ώστε να
-  // μη χάνεται καμία κατάσταση όταν αλλάζεις βήμα. `shownStep` πέφτει σε έγκυρο βήμα αν το ενεργό εξαφανιστεί.
-  const [activeStep, setActiveStep] = React.useState<string>(() => steps.find((x) => !x.done)?.id ?? 'c-rooms');
-  const shownStep = steps.some((x) => x.id === activeStep) ? activeStep : steps[0].id;
-  const stepGroupCls = (id: string) => cn('space-y-3', shownStep !== id && 'hidden');
+  // Τρεις καρτέλες, μία ερώτηση η καθεμιά: τι δίνουμε · τι μας κοστίζει · τι έγινε. Μένουν όλες
+  // mounted (απλώς κρύβονται) ώστε να μη χάνεται καμία κατάσταση όταν αλλάζεις καρτέλα.
+  const [tab, setTab] = React.useState<EditorTab>('offer');
+  // Σύνδεσμος «τι λείπει» → η ζώνη που λείπει, πάντα στην πρώτη καρτέλα.
+  const goto = (id: string) => { setTab('offer'); requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
 
   // ── Γραμμές ομαδοποιημένες ανά χώρο ──
   const groups = [
@@ -691,6 +692,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
       partyName: t.partyKey ? s.parties.find((x) => x.key === t.partyKey)?.name ?? null : null,
       net: round2(ls.filter((l) => isActive(l, s.optionChoices)).reduce((a, l) => a + lineNet(l), 0)),
       lineCount: ls.length, weatherDependent: t.weatherDependent, materialLabel: t.material?.label ?? null,
+      // Πότε: το επιθυμητό διάστημα αν υπάρχει, αλλιώς η ημερομηνία του χρονοδιαγράμματος.
+      when: t.wantedFrom && t.wantedTo ? `${dayEl(t.wantedFrom)}–${dayEl(t.wantedTo)}` : t.wantedFrom ? `από ${dayEl(t.wantedFrom)}` : t.startDate ? dayEl(t.startDate) : null,
       // Ο έλεγχος τρέχει μέσα στο πάνελ (χρειάζεται πρότυπα από τον server)· εδώ φαίνεται μόνο το
       // προφανές: εργασία με γραμμές αλλά χωρίς χώρο δεν μπαίνει στο χρονοδιάγραμμα.
       problems: (!t.areaKey && ls.length ? 1 : 0),
@@ -742,37 +745,40 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     </div>
   );
 
+  // Τρεις καρτέλες: τι δίνουμε στον πελάτη · τι αγοράζουμε για να γίνει · τι βγήκε και τι έγινε.
+  // Η μεσαία κρύβεται όσο δεν έχει τίποτα μέσα (νέα προσφορά): κενή καρτέλα δεν δείχνουμε.
+  const tabs: { id: EditorTab; label: string; count: number }[] = [
+    { id: 'offer', label: 'Η προσφορά', count: todo.length },
+    ...(s.lines.length > 0 || rfpPanel || buyPanel || crews ? [{ id: 'buy' as const, label: 'Τι αγοράζουμε', count: toOrder }] : []),
+    { id: 'docs', label: 'Έγγραφα & πορεία', count: 0 },
+  ];
+  const shownTab = tabs.some((x) => x.id === tab) ? tab : 'offer';
+  const tabCls = (x: EditorTab) => cn('space-y-3', shownTab !== x && 'hidden');
+  const tabBar = (
+    <div className="flex gap-1 border-b border-border" role="tablist" aria-label="Μέρη της προσφοράς">
+      {tabs.map(({ id, label, count }) => (
+        <button key={id} type="button" role="tab" aria-selected={shownTab === id} onClick={() => setTab(id)}
+          className={cn('-mb-px flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-(length:--fs-13)',
+            shownTab === id ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+          {label}
+          {count > 0 && <span className="rounded bg-amber-100 px-1.5 text-(length:--fs-10) font-semibold text-amber-900 tabular-nums">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <NotesProvider value={notesCtx}>
-    <div className="items-start gap-5 lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)]">
-      {/* ── Αριστερή πλοήγηση βημάτων (αντικαθιστά το ατέρμονο scroll: μία ενότητα τη φορά) ── */}
-      <nav aria-label="Βήματα προσφοράς" className="sticky top-4 z-10 mb-3 flex gap-1.5 overflow-x-auto lg:mb-0 lg:block lg:space-y-0.5 lg:overflow-visible">
-        <p className="hidden px-2 pb-1 text-(length:--fs-11) font-medium uppercase tracking-wide text-muted-foreground lg:block">Βήματα</p>
-        {steps.map((st, i) => {
-          const on = shownStep === st.id;
-          const extra = st.id === 'c-rooms' && roomsNoMaterial > 0 ? `${roomsNoMaterial} κενά` : null;
-          return (
-            <button key={st.id} type="button" onClick={() => setActiveStep(st.id)} aria-current={on ? 'step' : undefined}
-              className={cn('flex shrink-0 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-(length:--fs-12) lg:w-full', on ? 'border-border bg-card shadow-xs' : 'border-transparent hover:bg-muted')}>
-              <span className={cn('inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(length:--fs-10) font-semibold', st.done ? 'bg-emerald-600 text-white' : on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
-                {st.done ? <FiCheck className="size-3" aria-hidden /> : i + 1}
-              </span>
-              <span className={cn('min-w-0 flex-1 truncate', on && 'font-semibold')}>{st.label}</span>
-              {extra && <span className="shrink-0 rounded bg-amber-100 px-1.5 text-(length:--fs-10) font-semibold text-amber-900">{extra}</span>}
-              {st.optional && !st.done && !extra && <span className="shrink-0 text-(length:--fs-10) text-muted-foreground">προαιρ.</span>}
-            </button>
-          );
-        })}
-      </nav>
+    <div>
       <div className="min-w-0 space-y-3">
         {topBar}
         {!ro && (todo.length > 0 || roomsNoMaterial > 0) && (
-          <nav aria-label="Τι μένει" className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-4 py-2.5 text-(length:--fs-12)',
+          <nav aria-label="Τι λείπει" className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-4 py-2 text-(length:--fs-12)',
             todo.length ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950')}>
             <FiAlertTriangle className="size-4 shrink-0" aria-hidden />
-            <span className="font-semibold">{todo.length ? (todo.length === 1 ? 'Μένει 1 βήμα' : `Μένουν ${todo.length} βήματα`) : 'Τα υποχρεωτικά βήματα έγιναν'}</span>
-            {todo.map((x) => <button key={x.id} type="button" onClick={() => setActiveStep(x.id)} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{x.label}</button>)}
-            {roomsNoMaterial > 0 && <button type="button" onClick={() => setActiveStep('c-rooms')} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{roomsNoMaterial} χωρίς τετραγωνικά ή χώρο</button>}
+            <span className="font-semibold">{todo.length ? 'Λείπει ακόμη' : 'Η προσφορά είναι πλήρης'}</span>
+            {todo.map((x) => <button key={x.id} type="button" onClick={() => goto(x.id)} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{x.label}</button>)}
+            {roomsNoMaterial > 0 && <button type="button" onClick={() => goto('c-rooms')} className="inline-flex min-h-7 cursor-pointer items-center rounded-md bg-white/70 px-2 font-medium underline-offset-2 ring-1 ring-black/10 hover:underline">{roomsNoMaterial} χωρίς τετραγωνικά ή χώρο</button>}
           </nav>
         )}
         {/* ── Αιτήματα πελάτη (portal) ── */}
@@ -795,38 +801,24 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           </Section>
         )}
 
-        <div className={stepGroupCls('c-basics')}>
-        {/* ── 1. Έργο & πελάτης ── */}
-        <Section id="c-basics" n={stepNo('c-basics')} done={stepDone('c-basics')} title="Έργο & πελάτης" collapsible={basicsFolded} open={shownStep === 'c-basics'}
-          hint={basicsFolded
-            ? [s.customerName, KIND_LABEL[s.kind], s.site ? siteLine(s.site) : siteFallback, s.startDate && s.endDate ? `${dayEl(s.startDate)} έως ${dayEl(s.endDate)}` : null, s.validUntil ? `ισχύει ως ${dayEl(s.validUntil)}` : null, `ΦΠΑ ${s.vatRate}%`].filter(Boolean).join(' · ')
-            : 'Για ποιον είναι, τι είδους δουλειά, πού και πότε'}>
+        {tabBar}
+
+        <div className={tabCls('offer')}>
+        {/* ── Ζώνη 1. Τι πουλάμε: το σενάριο, ο πελάτης, ο τόπος, τι θα γίνει ── */}
+        <Section id="c-basics" n={1} done={bandDone('c-basics')} title="Τι πουλάμε"
+          hint="Το σενάριο της προσφοράς, για ποιον είναι, πού και τι θα γίνει">
+          <div className="@container mb-3"><ScopeSelector value={s.offerScope} onChange={setScope} readOnly={ro} totals={scopeTotals} recalcing={recalcing} /></div>
           <div className="grid gap-x-4 gap-y-2.5 md:grid-cols-2">
-            <div className="space-y-1 md:col-span-2">
+            <div className="space-y-1">
               <Label className={lbl} htmlFor="c-title">Τίτλος έργου <span className="text-destructive" aria-hidden>*</span></Label>
               <Input id="c-title" value={s.title} onChange={(e) => up({ title: e.target.value })} placeholder="π.χ. Ανακαίνιση μπάνιου — Κηφισιά" className={field} disabled={ro} required />
             </div>
-            <div className="space-y-1 md:col-span-2">
+            <div className="space-y-1">
               <Label className={lbl} htmlFor="c-customer">Πελάτης <span className="text-destructive" aria-hidden>*</span></Label>
               <CustomerPicker disabled={ro} value={{ trdr: s.trdr, prospectId: s.prospectId, name: s.customerName }}
                 onPick={(h) => up(!h ? { trdr: null, prospectId: null, customerName: null }
                   : { trdr: h.kind === 'customer' ? h.trdr : null, prospectId: h.kind === 'prospect' ? h.prospectId : null, customerName: h.name, customerEmail: h.email, customerPhone: h.phone })} />
             </div>
-            <fieldset className="md:col-span-2" disabled={ro}>
-              <legend className={cn(lbl, 'mb-1.5')}>Τύπος δουλειάς</legend>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {CONTRACT_KINDS.map((k) => (
-                  <label key={k} className={cn('flex cursor-pointer flex-col gap-0.5 rounded-lg border p-3 transition-colors', s.kind === k ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'border-border hover:bg-muted/50')}>
-                    <span className="flex items-center gap-2 text-(length:--fs-13) font-semibold">
-                      <input type="radio" name="c-kind" value={k} checked={s.kind === k} onChange={() => up({ kind: k })} className="accent-(--primary)" />
-                      {KIND_LABEL[k]}
-                    </span>
-                    <span className="pl-5 text-(length:--fs-11) text-muted-foreground">{KIND_HINT[k]}</span>
-                  </label>
-                ))}
-              </div>
-              {!crews && s.parties.length > 0 && <p role="alert" className="mt-1.5 text-(length:--fs-12) text-destructive">Ο τύπος «Μόνο προϊόν» δεν έχει συνεργεία — αφαιρέστε τα ή αλλάξτε τύπο.</p>}
-            </fieldset>
             <div className="md:col-span-2">
               <span className={lbl}>Τοποθεσία εργοταξίου <span aria-hidden className="text-destructive">*</span></span>
               <div className={cn('mt-1.5 flex min-h-9 flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-1.5', hasSite ? 'border-border' : 'border-amber-400 bg-amber-50')}>
@@ -851,18 +843,31 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
                 <Label className={lbl} htmlFor="c-summary">Τι θα γίνει — με δικά σου λόγια</Label>
                 {!ro && <MicButton onText={(txt) => up((p) => ({ summary: p.summary ? `${p.summary.trimEnd()}\n${txt}` : txt }))} />}
               </div>
-              <textarea id="c-summary" value={s.summary} onChange={(e) => up({ summary: e.target.value })} disabled={ro}
+              <textarea id="c-summary" rows={2} value={s.summary} onChange={(e) => up({ summary: e.target.value })} disabled={ro}
                 placeholder="Γράψτε ή υπαγορεύστε τι θα γίνει: π.χ. Μπάνιο στον 2ο όροφο. Αφαίρεση παλιών πλακιδίων, αδιαβροχοποίηση ντουζιέρας, μάρμαρο Βόλακα 60x120 σε δάπεδο και τοίχους…"
-                className={textarea} />
+                className={cn(textarea, 'min-h-[3rem]')} />
             </div>
-            {/* Σπάνια πεδία: επικοινωνία, ημερομηνίες, ΦΠΑ — εκτός ματιού μέχρι να χρειαστούν. */}
+            {/* Σπάνια πεδία: τύπος, επικοινωνία, ημερομηνίες, ΦΠΑ — εκτός ματιού μέχρι να χρειαστούν. */}
             <details className="md:col-span-2 rounded-lg border border-border">
               <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-3 text-(length:--fs-12) font-medium hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
                 <FiChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
                 Περισσότερα
-                <span className="font-normal text-muted-foreground">επικοινωνία · ημερομηνίες · ΦΠΑ {s.vatRate}%</span>
+                <span className="font-normal text-muted-foreground">{KIND_LABEL[s.kind]} · επικοινωνία · ημερομηνίες · ΦΠΑ {s.vatRate}%</span>
               </summary>
               <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-3 pb-3 pt-1 md:grid-cols-4">
+                {/* Ο τύπος ακολουθεί το σενάριο· αλλάζει με το χέρι μόνο για την υπεργολαβία. */}
+                <fieldset className="col-span-2 md:col-span-4" disabled={ro}>
+                  <legend className={cn(lbl, 'mb-1')}>Τύπος δουλειάς <span className="font-normal normal-case text-muted-foreground">— ακολουθεί το σενάριο</span></legend>
+                  <div className="grid gap-1.5 sm:grid-cols-3">
+                    {CONTRACT_KINDS.map((k) => (
+                      <label key={k} className={cn('flex cursor-pointer items-start gap-1.5 rounded-md border px-2 py-1.5 text-(length:--fs-11) transition-colors', s.kind === k ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50')}>
+                        <input type="radio" name="c-kind" value={k} checked={s.kind === k} onChange={() => up({ kind: k })} className="mt-0.5 accent-(--primary)" />
+                        <span className="min-w-0"><span className="block font-medium">{KIND_LABEL[k]}</span><span className="block text-muted-foreground">{KIND_HINT[k]}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                  {!crews && s.parties.length > 0 && <p role="alert" className="mt-1.5 text-(length:--fs-12) text-destructive">Ο τύπος «Μόνο προϊόν» δεν έχει συνεργεία — αφαιρέστε τα ή αλλάξτε τύπο.</p>}
+                </fieldset>
                 <div className="col-span-2 space-y-1"><Label className={lbl} htmlFor="c-email">Email πελάτη</Label><Input id="c-email" type="email" value={s.customerEmail ?? ''} onChange={(e) => up({ customerEmail: e.target.value || null })} className={field} disabled={ro} autoComplete="email" /></div>
                 <div className="col-span-2 space-y-1"><Label className={lbl} htmlFor="c-phone">Τηλέφωνο</Label><Input id="c-phone" type="tel" value={s.customerPhone ?? ''} onChange={(e) => up({ customerPhone: e.target.value || null })} className={field} disabled={ro} autoComplete="tel" /></div>
                 <div className="space-y-1"><Label className={lbl} htmlFor="c-start">Έναρξη</Label><Input id="c-start" type="date" value={s.startDate ?? ''} onChange={(e) => up({ startDate: e.target.value || null })} className={field} disabled={ro} /></div>
@@ -873,12 +878,10 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             </details>
           </div>
         </Section>
-        </div>
         <ProjectSiteDialog open={siteOpen} onOpenChange={setSiteOpen} prjc={null} projectLabel={s.title || 'Νέο έργο'} value={s.site} onSave={(site) => up({ site })} />
 
-        <div className={stepGroupCls('c-rooms')}>
-        {/* ── 2. Χώροι & εργασίες: η δομή του έργου· κάθε εργασία ανοίγει στο βήμα 3 ── */}
-        <Section id="c-rooms" n={stepNo('c-rooms')} done={stepDone('c-rooms')} title={work ? 'Η εργασία' : 'Χώροι & εργασίες'}
+        {/* ── Ζώνη 2. Η δουλειά: χώροι και εργασίες σε έναν ανοιχτό πίνακα ── */}
+        <Section id="c-rooms" n={2} done={bandDone('c-rooms')} title={work ? 'Η εργασία' : 'Η δουλειά'}
           hint={work ? 'Τα υλικά της εργασίας, τι παραδίδεται, ποιο συνεργείο και πότε' : 'Ο χώρος είναι υπο-έργο: άλλα υλικά, άλλο συνεργείο, άλλη εποχή. Μέσα του, μία εργασία ανά δουλειά'}
           actions={!ro && !work ? (
             <DropdownMenu>
@@ -893,7 +896,6 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               </DropdownMenuContent>
             </DropdownMenu>
           ) : undefined}>
-          <ScopeSelector value={s.offerScope} onChange={setScope} readOnly={ro} totals={scopeTotals} recalcing={recalcing} />
           {work ? (
             <WorkPanel
               work={work} area={workArea} areas={s.areas}
@@ -1005,7 +1007,9 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           )}
         </Section>
 
-        {/* ── Υλικά: λίστα ανά είδος/χώρο και απόθεμα, σε δύο καρτέλες (έφυγαν από τη δεξιά στήλη) ── */}
+        </div>
+        <div className={tabCls('buy')}>
+        {/* ── Υλικά: λίστα ανά είδος/χώρο και απόθεμα ── */}
         {s.lines.length > 0 && (
           <Section id="c-bom" n={null} collapsible title="Υλικά, απόθεμα & παραγγελία"
             badge={<span className="text-(length:--fs-12) font-normal text-muted-foreground">· {new Set(bomLines.filter((l) => l.kind === 'MATERIAL').map((l) => l.mtrl ?? l.name)).size} είδη{toOrder ? ` · ${toOrder} προς παραγγελία` : ''}</span>}
@@ -1025,9 +1029,9 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
         )}
 
         </div>
-        <div className={stepGroupCls('c-text')}>
-        {/* ── 4. Περιγραφή ── */}
-        <Section id="c-text" n={stepNo('c-text')} done={stepDone('c-text')} collapsible open={shownStep === 'c-text'} title="Περιγραφή του έργου"
+        <div className={tabCls('docs')}>
+        {/* ── Το κείμενο που διαβάζει ο πελάτης — μπαίνει αυτούσιο στα έγγραφα ── */}
+        <Section id="c-text" n={null} title="Περιγραφή του έργου"
           badge={<span className="text-(length:--fs-12) font-normal text-muted-foreground">· {s.customerText?.trim() ? 'με κείμενο για τον πελάτη' : 'χωρίς κείμενο για τον πελάτη'}</span>}
           hint="Οι σημειώσεις σας και ένα απλό κείμενο για τον πελάτη — και τα δύο μπαίνουν στη σύνταξη των εγγράφων">
           {s.rooms.length > 0 && (
@@ -1085,10 +1089,11 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           )}
         </Section>
 
+        {docsPanel}
         </div>
-        <div className={stepGroupCls('c-pay')}>
-        {/* ── 5. Πληρωμές ── */}
-        <Section id="c-pay" n={stepNo('c-pay')} done={stepDone('c-pay')} collapsible open={shownStep === 'c-pay'} title="Πληρωμές"
+        <div className={tabCls('offer')}>
+        {/* ── Ζώνη 3. Πόσα και πότε ── */}
+        <Section id="c-pay" n={3} done={bandDone('c-pay')} title="Πόσα και πότε"
           badge={(() => {
             // Σύνοψη: πόσες δόσεις του πελάτη και αν καλύπτουν ακριβώς το σύνολο.
             const cm = s.milestones.filter((m) => !m.partyKey);
@@ -1109,23 +1114,20 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           />
         </Section>
 
-        </div>
-        <div className={stepGroupCls('c-plan')}>
-        {/* ── Χρονοδιάγραμμα (Gantt) ── */}
-        <Section id="c-plan" n={stepNo('c-plan')} done={stepDone('c-plan')} optional collapsible open={shownStep === 'c-plan'} title="Χρονοδιάγραμμα εργασιών"
+        {/* ── Χρονοδιάγραμμα (Gantt): η ίδια δουλειά, σε χρόνο ── */}
+        <Section id="c-plan" n={null} optional collapsible title="Χρονοδιάγραμμα εργασιών"
           badge={s.tasks.length > 0 && <span className="text-(length:--fs-12) font-normal text-muted-foreground">· {s.tasks.length} εργασίες</span>}
           hint="Τι γίνεται και πότε — ήδη από την προσφορά. Με την ενεργοποίηση γίνονται εργασίες του έργου (Kanban & Gantt)">
           <ScheduleSection tasks={s.tasks} rooms={s.rooms} start={s.startDate} today={today} templates={templates} readOnly={ro} onChange={(tasks) => up({ tasks })}
             noteFor={(t) => noteBtn('TASK', savedTasks.has(t.key) ? t.key : null, `Εργασία: ${t.name || '—'}`)} />
         </Section>
-        {/* Τα αιτήματα προς τα συνεργεία ζουν εδώ: ίδιο βήμα με τον χρόνο — ποιος, πότε, με πόσα. */}
-        {rfpPanel}
-
         </div>
-        <div className={stepGroupCls('c-crews')}>
-        {/* ── 6. Συνεργεία ── */}
+        <div className={tabCls('buy')}>
+        {/* Τα αιτήματα προς τα συνεργεία: εργασία, πότε, με πόσα. */}
+        {rfpPanel}
+        {/* ── Συνεργεία ── */}
         {crews && (
-          <Section id="c-crews" n={stepNo('c-crews')} done={stepDone('c-crews')} optional title="Συνεργεία & τεχνικές εταιρίες"
+          <Section id="c-crews" n={null} optional title="Συνεργεία & τεχνικές εταιρίες"
             hint="Καθένας παίρνει δική του σύμβαση με οδηγίες εγκατάστασης"
             actions={!ro ? <CrewPicker onPick={addParty} exclude={new Set(s.parties.map((p) => `${p.kind}:${p.kind === 'SUPPLIER' ? p.trdr : p.partnerId}`))} /> : undefined}>
             {s.parties.length === 0 ? (
@@ -1170,13 +1172,15 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
           </Section>
         )}
 
+        {buyPanel}
         </div>
+        <div className={tabCls('offer')}>
         {/* ── Περισσότερα (σπάνια πεδία) — πάντα διαθέσιμο, κλειστό ── */}
         <details className="group rounded-xl border border-border bg-card shadow-xs">
           <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-3 hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
             <span>
-              <span className="text-(length:--fs-14) font-semibold">Περισσότερα</span>
-              <span className="ml-2 text-(length:--fs-12) text-muted-foreground">Προσωπικό έργου · ειδικοί όροι{s.members.length || s.terms ? ` · ${[s.members.length ? `${s.members.length} άτομα` : null, s.terms ? 'όροι' : null].filter(Boolean).join(', ')}` : ''}</span>
+              <span className="text-(length:--fs-14) font-semibold">Προσωπικό & ειδικοί όροι</span>
+              <span className="ml-2 text-(length:--fs-12) text-muted-foreground">{s.members.length || s.terms ? ` · ${[s.members.length ? `${s.members.length} άτομα` : null, s.terms ? 'όροι' : null].filter(Boolean).join(', ')}` : ''}</span>
             </span>
             <FiChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
           </summary>
@@ -1208,6 +1212,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             </div>
           </div>
         </details>
+
+        </div>
 
         {!ro && <RecipeLinesDialog open={fromRecipe} onOpenChange={setFromRecipe} onAdd={addFromRecipe} scope={s.offerScope} />}
 
