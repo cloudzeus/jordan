@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { eur } from '@/lib/contracts/core';
 import { checkWork, type CheckNorm, type WorkCheck } from '@/lib/contracts/checks-core';
 import { AREA_KIND_LABEL } from '@/lib/contracts/areas-core';
+import { KNOWHOW_LABEL } from '@/lib/contracts/knowhow-core';
 import { scopeInclude, type RecipeKind, type RecipeLineRole } from '@/lib/install-recipes-core';
 import type { EditorArea } from './areas-section';
 import type { EditorTask } from './schedule-section';
@@ -64,7 +65,38 @@ export function WorkPanel({
   const [roles, setRoles] = React.useState<Record<number, RecipeLineRole>>({});
   const [research, setResearch] = React.useState<{ busy: boolean; note: string; findings: Finding[] } | null>(null);
   const [query, setQuery] = React.useState('');
+  // Τεχνογνωσία: ό,τι ξέρουμε ήδη για αυτό το υλικό και τον χώρο, από το ίδιο ευρετήριο με τον βοηθό.
+  const [know, setKnow] = React.useState<{ id: string; title: string; body: string; url: string | null; kind: string }[]>([]);
+  const [saving, setSaving] = React.useState<string | null>(null);
   const kind = materialKind ?? guessKind(work.material?.label ?? '');
+  // Όλα τα ονόματα των γραμμών: η γνώση ταιριάζει με τα λόγια, όχι με τον κωδικό του είδους.
+  const materialNames = lines.map((l) => l.name).join('|');
+  const areaKind = area?.kind ?? 'INDOOR';
+  React.useEffect(() => {
+    const q = new URLSearchParams({ name: work.name || '', materialKind: kind, areaKind, materials: materialNames });
+    let ignore = false;
+    const t = setTimeout(() => {
+      fetch(`/api/admin/knowhow?${q}`).then((r) => r.json()).then((j) => { if (!ignore) setKnow(j.hits ?? []); }).catch(() => null);
+    }, 400);
+    return () => { ignore = true; clearTimeout(t); };
+  }, [work.name, kind, areaKind, materialNames]);
+
+  /** Κρατάει μια γνώση και την ξαναζητά αμέσως, ώστε να φανεί και εδώ. */
+  const keepKnowhow = async (body: {
+    kind: 'DATASHEET' | 'OWNER'; title: string; body: string; sourceUrl?: string | null; sourceTitle?: string | null;
+  }, busyKey: string) => {
+    setSaving(busyKey);
+    try {
+      const r = await fetch('/api/admin/knowhow', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, materialKind: kind, areaKind, contractId, taskId: work.key }),
+      });
+      if (!r.ok) { toast.error('Η γνώση δεν αποθηκεύτηκε'); return; }
+      toast.success('Κρατήθηκε στην τεχνογνωσία');
+      const q = new URLSearchParams({ name: work.name || '', materialKind: kind, areaKind, materials: materialNames });
+      await fetch(`/api/admin/knowhow?${q}`).then((x) => x.json()).then((j) => setKnow(j.hits ?? [])).catch(() => null);
+    } finally { setSaving(null); }
+  };
 
   const mtrls = React.useMemo(() => lines.map((l) => l.mtrl).filter((x): x is number => !!x), [lines]);
   const mtrlKey = mtrls.join(',');
@@ -288,6 +320,58 @@ export function WorkPanel({
         <p className="text-(length:--fs-11) text-muted-foreground">Βάλε τετραγωνικά στον χώρο για να ελεγχθούν και οι ποσότητες.</p>
       )}
 
+      {/* ── Τι ξέρουμε ήδη ── */}
+      {(know.length > 0 || !readOnly) && (
+        <div className="rounded-lg border border-border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-(length:--fs-12) font-semibold">Τεχνογνωσία {know.length > 0 && <span className="font-normal text-muted-foreground">· {know.length} {know.length === 1 ? 'σχετική' : 'σχετικές'}</span>}</h4>
+            {!readOnly && work.description?.trim() && (
+              <Button
+                type="button" size="sm" variant="ghost" className="h-7 text-(length:--fs-11)" disabled={saving === 'own'}
+                onClick={() => void keepKnowhow({ kind: 'OWNER', title: work.name || 'Τεχνογνωσία', body: work.description!.trim() }, 'own')}
+              >
+                Κράτα τις λεπτομέρειες ως γνώση
+              </Button>
+            )}
+          </div>
+          {know.length === 0
+            ? <p className="mt-1 text-(length:--fs-11) text-muted-foreground">Δεν έχουμε ακόμη γραμμένη γνώση γι' αυτό το υλικό και τον χώρο. Κράτα ό,τι μαθαίνεις — θα εμφανίζεται μόνο του στην επόμενη ίδια δουλειά.</p>
+            : (
+              <ul className="mt-2 space-y-1.5">
+                {know.map((k) => (
+                  <li key={k.id} className="rounded-md border border-border px-2.5 py-1.5">
+                    <p className="text-(length:--fs-12) font-medium">{k.title} <span className="font-normal text-muted-foreground">· {KNOWHOW_LABEL[k.kind as keyof typeof KNOWHOW_LABEL] ?? k.kind}</span></p>
+                    <p className="whitespace-pre-wrap text-(length:--fs-12)">{k.body}</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      {k.url && (
+                        <a href={k.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-(length:--fs-11) text-primary hover:underline">
+                          <FiExternalLink className="size-3" aria-hidden />Πηγή
+                        </a>
+                      )}
+                      {!readOnly && (
+                        <Button
+                          type="button" size="sm" variant="ghost" className="h-6 text-(length:--fs-11)"
+                          onClick={() => onPatch({ description: `${work.description ? `${work.description}\n` : ''}${k.body}` })}
+                        >
+                          Στις λεπτομέρειες
+                        </Button>
+                      )}
+                      {!readOnly && (
+                        <Button
+                          type="button" size="sm" variant="ghost" className="h-6 text-(length:--fs-11)"
+                          onClick={() => onPatch({ deliverables: [...work.deliverables, k.title] })}
+                        >
+                          Στα παραδοτέα
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </div>
+      )}
+
       {/* ── Τι λένε οι επίσημες πηγές ── */}
       <div className="rounded-lg border border-border p-3">
         <div className="flex flex-wrap items-end gap-2">
@@ -322,6 +406,15 @@ export function WorkPanel({
                       onClick={() => onPatch({ description: `${work.description ? `${work.description}\n` : ''}${f.instruction} (${f.sourceTitle})` })}
                     >
                       Στις λεπτομέρειες
+                    </Button>
+                  )}
+                  {!readOnly && (
+                    <Button
+                      type="button" size="sm" variant="ghost" className="h-6 text-(length:--fs-11)"
+                      disabled={saving === f.sourceUrl}
+                      onClick={() => void keepKnowhow({ kind: 'DATASHEET', title: f.topic, body: `${f.instruction}\n\n«${f.evidence}»`, sourceUrl: f.sourceUrl, sourceTitle: f.sourceTitle }, f.sourceUrl)}
+                    >
+                      Κράτα το ως γνώση
                     </Button>
                   )}
                 </div>

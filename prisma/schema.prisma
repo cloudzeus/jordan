@@ -4282,6 +4282,39 @@ model ContractDocument {
 // Ανά τετραγωνικό: κύριο υλικό (πλακάκι / πέτρα / τσιμεντοκονία) με φύρα, βοηθητικά υλικά (κόλλα,
 // αρμόστοκος, αστάρι…) με ποσότητα/m² και φύρα, και εργατικό κόστος/m². Οι υπολογισμοί: `lib/install-recipes-core.ts`.
 // Κωδικός, όνομα και μονάδα των ειδών κρατιούνται ως στιγμιότυπο από τον καθρέφτη (`SoftoneItem`).
+/// Τεχνογνωσία: τι ξέρουμε για ένα υλικό/χώρο και από πού το μάθαμε. Μπαίνει στο ευρετήριο του
+/// βοηθού (source «knowhow») και προτείνεται στην εργασία που ταιριάζει.
+model KnowhowNote {
+  id           String              @id @default(cuid())
+  kind         KnowhowKind         @default(OWNER)
+  title        String
+  body         String
+  /// Σε τι υλικό και τι χώρο αφορά — κενό σημαίνει «παντού».
+  materialKind RecipeMaterialKind?
+  areaKind     AreaKind?
+  tags         String[]            @default([])
+  /// Από πού ήρθε: σύνδεσμος επίσημης πηγής ή του ευρήματος της αναζήτησης.
+  sourceUrl    String?
+  sourceTitle  String?
+  /// Είδος, προσφορά και εργασία από όπου κρατήθηκε (χωρίς σχέσεις: η γνώση επιζεί της προσφοράς).
+  mtrl         Int?
+  contractId   String?
+  taskId       String?
+  createdById  String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([materialKind, areaKind])
+  @@index([createdAt])
+}
+
+/// Από πού ήρθε η γνώση.
+enum KnowhowKind {
+  DATASHEET // φύλλο προϊόντος / επίσημη πηγή
+  OWNER // ο ιδιοκτήτης το έγραψε
+  FIELD // από το έργο / το συνεργείο
+}
+
 enum RecipeMaterialKind {
   TILE // πλακάκι
   STONE // πέτρα

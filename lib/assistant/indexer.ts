@@ -16,6 +16,7 @@ import { SODTYPE_LABEL } from '@/lib/softone';
 import { projectStatusLabel } from '@/lib/projects';
 import type { ProjectProfit } from '@/lib/project-profit/calc';
 import { GLOSSARY } from './glossary';
+import { knowhowDoc } from '@/lib/contracts/knowhow-core';
 import { searchTextOf } from './text';
 import { embed } from './openrouter';
 import { toVectorLiteral } from './vector';
@@ -59,7 +60,8 @@ export type EntityFilter =
   | { source: 'appointment'; id: string }
   | { source: 'lead'; id: string }
   | { source: 'wiki'; refKey: string }
-  | { source: 'glossary'; refKey: string };
+  | { source: 'glossary'; refKey: string }
+  | { source: 'knowhow'; id: string };
 
 async function loadKnowledgeContext(filter?: EntityFilter) {
   const whereProject = filter?.source === 'project' ? { prjc: filter.prjc } : undefined;
@@ -106,7 +108,7 @@ async function loadKnowledgeContext(filter?: EntityFilter) {
   });
 
   // Για μονή οντότητα φορτώνουμε μόνο τα related που χρειάζονται.
-  const singleEntity = filter && !['wiki', 'glossary'].includes(filter.source);
+  const singleEntity = filter && !['wiki', 'glossary', 'knowhow'].includes(filter.source);
   const [projects, traders, items, classifications, lookups, units, partners, offers, orderRequests, appointments, leads] = await Promise.all([
     projectsQ, tradersQ, itemsQ, classificationsQ, lookupsQ, unitsQ, partnersQ, offersQ, orderRequestsQ, appointmentsQ, leadsQ,
   ]);
@@ -417,6 +419,12 @@ function buildGlossaryKnowledgeDocs(): KnowledgeDoc[] {
   return GLOSSARY.map((g) => ({ source: 'glossary', refKey: `glossary:${g.key}`, title: g.title, body: g.body }));
 }
 
+/** Τεχνογνωσία της εταιρίας (KnowhowNote) — η γνώση μπαίνει στο ίδιο ευρετήριο με τα υπόλοιπα. */
+async function buildKnowhowKnowledgeDocs(id?: string): Promise<KnowledgeDoc[]> {
+  const rows = await prisma.knowhowNote.findMany({ where: id ? { id } : undefined, orderBy: { createdAt: 'desc' }, take: id ? 1 : 2000 });
+  return rows.map((r) => knowhowDoc(r)).filter((d): d is KnowledgeDoc => !!d);
+}
+
 /** Όλα τα κομμάτια γνώσης από τη βάση της εφαρμογής, το wiki και το γλωσσάρι. */
 export async function buildKnowledgeDocs(): Promise<KnowledgeDoc[]> {
   const ctx = await loadKnowledgeContext();
@@ -434,6 +442,7 @@ export async function buildKnowledgeDocs(): Promise<KnowledgeDoc[]> {
     ...buildLeadKnowledgeDocs(ctx),
     ...(await buildWikiKnowledgeDocs()),
     ...buildGlossaryKnowledgeDocs(),
+    ...(await buildKnowhowKnowledgeDocs()),
   ];
 }
 
@@ -449,6 +458,8 @@ export async function syncAssistantChunk(refKey: string, userId?: string | null)
     docs = all.filter((d) => d.refKey === refKey);
   } else if (filter.source === 'glossary') {
     docs = buildGlossaryKnowledgeDocs().filter((d) => d.refKey === refKey);
+  } else if (filter.source === 'knowhow') {
+    docs = (await buildKnowhowKnowledgeDocs(filter.id)).filter((d) => d.refKey === refKey);
   } else {
     const ctx = await loadKnowledgeContext(filter);
     switch (filter.source) {
@@ -539,6 +550,8 @@ function parseRefKey(refKey: string): EntityFilter | null {
       return { source: 'wiki', refKey };
     case 'glossary':
       return { source: 'glossary', refKey };
+    case 'knowhow':
+      return rest.length >= 1 ? { source: 'knowhow', id: rest.join(':') } : null;
     default:
       return null;
   }
