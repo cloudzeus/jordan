@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { lastPurchasePrices } from '@/lib/last-purchase-price';
-import { RECIPE_KINDS, recipeCost, recipeForArea, sumRecipeCosts, type RecipeCost, type RecipeKind } from '@/lib/install-recipes-core';
+import { RECIPE_KINDS, RECIPE_LINE_ROLES, recipeCost, recipeForArea, sumRecipeCosts, type RecipeCost, type RecipeKind, type RecipeLineRole } from '@/lib/install-recipes-core';
 
 export class RecipeError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -10,7 +10,7 @@ export class RecipeError extends Error {
 
 export type RecipeLineView = {
   id: string; mtrl: number; code: string; name: string; unit: string | null;
-  qtyPerSqm: number; wastePct: number; unitPrice: number; notes: string | null;
+  qtyPerSqm: number; wastePct: number; unitPrice: number; notes: string | null; role: RecipeLineRole;
 };
 
 export type RecipeView = {
@@ -52,6 +52,8 @@ export const recipeInput = z.object({
     qtyPerSqm: z.number().positive('Η ποσότητα ανά m² πρέπει να είναι μεγαλύτερη από 0').max(1e6),
     wastePct: pct.default(0),
     unitPrice: money.default(0),
+    /** Τι ΕΙΝΑΙ το υλικό — τροφοδοτεί τον έλεγχο «τι λείπει από αυτή την τοποθέτηση». */
+    role: z.enum(RECIPE_LINE_ROLES).default('OTHER'),
     notes: z.string().trim().max(500).nullish().transform((v) => v || null),
   })).max(100, 'Έως 100 υλικά ανά συνταγή'),
   // Σύνθετη συνταγή: στάδια-αναφορές σε άλλες (απλές) συνταγές, στη σειρά 1..6.
@@ -86,7 +88,7 @@ function viewOf(
 ): RecipeView {
   const lines = r.lines.map((l) => ({
     id: l.id, mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit,
-    qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes,
+    qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role as RecipeLineRole,
   }));
   const own = recipeCost({ materialPrice: r.materialPrice, wastePct: r.wastePct, laborCostPerSqm: r.laborCostPerSqm, lines });
   return {
@@ -156,7 +158,7 @@ async function buildData(input: RecipeInput) {
     },
     lines: input.lines.map((l, i) => {
       const it = items.get(l.mtrl)!;
-      return { mtrl: l.mtrl, code: it.code, name: it.name, unit: it.unit, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, sortOrder: i };
+      return { mtrl: l.mtrl, code: it.code, name: it.name, unit: it.unit, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role, sortOrder: i };
     }),
   };
 }
@@ -233,7 +235,7 @@ export async function copyRecipe(id: string, input: RecipeCopyInput, userId: str
     wastePct: src.wastePct,
     laborCostPerSqm: src.laborCostPerSqm,
     laborMtrl: src.laborMtrl,
-    lines: src.lines.map((l) => ({ mtrl: l.mtrl, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes })),
+    lines: src.lines.map((l) => ({ mtrl: l.mtrl, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role })),
     components: [],
   });
   // Σύνθετη πηγή → το αντίγραφο κρατά τα ίδια στάδια (ίδιες αναφορές, ίδια σειρά).

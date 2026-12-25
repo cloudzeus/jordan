@@ -10,21 +10,34 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RegistrySearch, type RegistryPick } from '@/components/admin/registry-search';
 import {
-  RECIPE_KINDS, RECIPE_KIND_META, lineCostPerSqm, parseDecimal, recipeCost, recipeForArea, sumRecipeCosts, toInput, type RecipeCost, type RecipeKind,
+  RECIPE_KINDS, RECIPE_KIND_META, RECIPE_LINE_ROLES, ROLE_LABEL, lineCostPerSqm, parseDecimal, recipeCost, recipeForArea, sumRecipeCosts, toInput,
+  type RecipeCost, type RecipeKind, type RecipeLineRole,
 } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { KindBadge, PickedItem, eur, fetchItemInfo, num } from './recipe-ui';
 import { saveRecipeAction } from './actions';
 
 type Item = { mtrl: number; code: string; name: string; unit: string | null };
-type LineState = Item & { key: string; qty: string; waste: string; price: string; notes: string; lastBuy: number | null };
+type LineState = Item & { key: string; qty: string; waste: string; price: string; notes: string; lastBuy: number | null; role: RecipeLineRole };
 
 let seq = 0;
 const nextKey = () => `n${++seq}`;
 
+/** Πρόταση ρόλου από το όνομα του υλικού — ο χρήστης τη διορθώνει με ένα κλικ. */
+const ROLE_HINTS: [RegExp, RecipeLineRole][] = [
+  [/κολλ|κόλλ|adhesive/i, 'ADHESIVE'],
+  [/αρμ|grout/i, 'GROUT'],
+  [/αστ(α|ά)ρ|primer/i, 'PRIMER'],
+  [/εμποτ|προστασ|sealer/i, 'SEALER'],
+  [/στεγαν|στεγάν|αδιαβροχ|waterproof/i, 'WATERPROOFING'],
+  [/πλ(ε|έ)γμα|ινα|ίνα|ενισχ/i, 'REINFORCEMENT'],
+  [/προφ(ι|ί)λ|γωνι(ο|ό)κραν/i, 'PROFILE'],
+];
+const guessRole = (name: string): RecipeLineRole => ROLE_HINTS.find(([re]) => re.test(name))?.[1] ?? 'OTHER';
+
 const fromRecipe = (r: RecipeView): LineState[] => r.lines.map((l) => ({
   key: nextKey(), mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit,
-  qty: toInput(l.qtyPerSqm), waste: toInput(l.wastePct, 2), price: toInput(l.unitPrice), notes: l.notes ?? '', lastBuy: null,
+  qty: toInput(l.qtyPerSqm), waste: toInput(l.wastePct, 2), price: toInput(l.unitPrice), notes: l.notes ?? '', lastBuy: null, role: l.role,
 }));
 
 /** Κενό ή άκυρο → 0 για τα προαιρετικά πεδία. */
@@ -117,7 +130,7 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
 
   const addLine = async (p: RegistryPick) => {
     const key = nextKey();
-    setLines((ls) => [...ls, { key, mtrl: p.id, code: p.code, name: p.name, unit: null, qty: '', waste: '', price: '', notes: '', lastBuy: null }]);
+    setLines((ls) => [...ls, { key, mtrl: p.id, code: p.code, name: p.name, unit: null, qty: '', waste: '', price: '', notes: '', lastBuy: null, role: guessRole(p.name) }]);
     const info = (await fetchItemInfo([p.id]))[p.id];
     const lp = info?.lastPurchase?.unitCost ?? null;
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, unit: info?.unit ?? null, lastBuy: lp, price: l.price.trim() === '' && lp != null ? toInput(lp) : l.price } : l)));
@@ -208,7 +221,7 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
         : {
             name: name.trim(), kind, description: description.trim() || null, mtrl: main?.mtrl ?? null,
             materialPrice: priceN, wastePct: wasteN, laborCostPerSqm: laborN, laborMtrl: laborItem?.mtrl ?? null,
-            lines: parsedLines.map((x) => ({ mtrl: x.l.mtrl, qtyPerSqm: x.qty, wastePct: x.w, unitPrice: x.p, notes: x.l.notes.trim() || null })),
+            lines: parsedLines.map((x) => ({ mtrl: x.l.mtrl, qtyPerSqm: x.qty, wastePct: x.w, unitPrice: x.p, notes: x.l.notes.trim() || null, role: x.l.role })),
             components: [],
           };
       const res = await saveRecipeAction(initial?.id ?? null, payload);
@@ -424,7 +437,19 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                         </div>
                       )}
                     </div>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:pl-7">
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:pl-7">
+                      <div>
+                        <Label htmlFor={`${l.key}-role`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Ρόλος *</Label>
+                        <select
+                          id={`${l.key}-role`}
+                          value={l.role}
+                          onChange={(e) => patchLine(l.key, { role: e.target.value as RecipeLineRole })}
+                          disabled={readOnly}
+                          className="h-9 w-full rounded-md border border-input bg-background px-2 text-(length:--fs-13) disabled:opacity-60"
+                        >
+                          {RECIPE_LINE_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                        </select>
+                      </div>
                       <div>
                         <Label htmlFor={`${l.key}-qty`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Ποσότητα/m²{l.unit ? ` (${l.unit})` : ''} *</Label>
                         <Input id={`${l.key}-qty`} inputMode="decimal" value={l.qty} onChange={(e) => patchLine(l.key, { qty: e.target.value })} disabled={readOnly} className={field} aria-invalid={touched && !!lineErr} />
