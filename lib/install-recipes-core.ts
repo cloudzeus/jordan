@@ -196,3 +196,39 @@ export function recipeToOfferLines(r: RecipeForOffer, sqm: number, opts: { marku
   }
   return out.filter((l) => l.qty > 0);
 }
+
+// ── Ρόλοι γραμμών συνταγής: τι ΕΙΝΑΙ κάθε υλικό ────────────────────────────────────────────────
+// Χωρίς αυτό το σύστημα δεν μπορεί να πει «έβαλες πέτρα, δεν έβαλες κόλλα». Οι τιμές ταιριάζουν
+// με το prisma enum RecipeLineRole (εκεί είναι η πηγή).
+export const RECIPE_LINE_ROLES = ['ADHESIVE', 'GROUT', 'PRIMER', 'SEALER', 'WATERPROOFING', 'REINFORCEMENT', 'PROFILE', 'OTHER'] as const;
+export type RecipeLineRole = (typeof RECIPE_LINE_ROLES)[number];
+
+export const ROLE_LABEL: Record<RecipeLineRole, string> = {
+  ADHESIVE: 'Κόλλα',
+  GROUT: 'Αρμόστοκος',
+  PRIMER: 'Αστάρι',
+  SEALER: 'Εμποτισμός / προστασία',
+  WATERPROOFING: 'Στεγάνωση',
+  REINFORCEMENT: 'Ενίσχυση / πλέγμα',
+  PROFILE: 'Προφίλ / γωνιόκρανα',
+  OTHER: 'Άλλο',
+};
+
+/** Τι ΠΡΕΠΕΙ να υπάρχει σε μια σωστή τοποθέτηση, ανά είδος υλικού. Διορθώνεται από τις συνταγές. */
+export const REQUIRED_ROLES: Record<RecipeKind, RecipeLineRole[]> = {
+  STONE: ['PRIMER', 'ADHESIVE', 'GROUT', 'SEALER'],
+  MOSAIC: ['PRIMER', 'ADHESIVE', 'GROUT', 'SEALER'],
+  TILE: ['ADHESIVE', 'GROUT'],
+  CEMENT_MORTAR: ['PRIMER', 'SEALER'],
+};
+
+/**
+ * Οι ρόλοι που απαιτεί ΑΥΤΗ η τοποθέτηση: ο υγρός και ο εξωτερικός χώρος θέλουν και στεγάνωση.
+ * Όταν η προσφορά δεν περιλαμβάνει υλικά εγκατάστασης, δεν απαιτείται κανένα — τα φέρνει ο πελάτης.
+ */
+export function requiredRoles(kind: RecipeKind, areaKind: 'OUTDOOR' | 'INDOOR' | 'WET', scope: string | null | undefined): RecipeLineRole[] {
+  if (!scopeInclude(scope).accessories) return [];
+  const roles = [...REQUIRED_ROLES[kind]];
+  if (areaKind !== 'INDOOR' && !roles.includes('WATERPROOFING')) roles.push('WATERPROOFING');
+  return roles;
+}
