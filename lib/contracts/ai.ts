@@ -1,6 +1,8 @@
 // lib/contracts/ai.ts — SERVER. Σύνταξη σύμβασης/προσφοράς μέσω OpenRouter (ίδιοι πάροχοι με το
 // vision: OpenRouter πρώτο, Google AI Studio εφεδρεία). Το μοντέλο ορίζεται στη ρύθμιση
-// `ai.contractModel` (προεπιλογή gemini-2.5-pro — καλά Ελληνικά και μακρύ, δομημένο κείμενο).
+// `ai.contractModel` (προεπιλογή gemini-3.8-flash — καλά Ελληνικά και μακρύ, δομημένο κείμενο).
+// Το OpenRouter αποσύρει μοντέλα: το gemini-2.5-pro δίνει πλέον 404. Ό,τι μπει εδώ πρέπει να
+// υπάρχει ΚΑΙ στους δύο παρόχους, αλλιώς η εφεδρεία του Google AI Studio δεν σώζει τη σύνταξη.
 import 'server-only';
 import { getSetting } from '@/lib/settings';
 import { logAiUsage, providerFromUrl } from '@/lib/ai/usage';
@@ -10,7 +12,7 @@ import { buildPrompt, needsInstallation, parseContractDoc, DocParseError, type C
 import { buildCustomerTextPrompt, parseCustomerText, type CustomerTextInput } from './customer-text-core';
 import { buildRevisePrompt, parseRevision, ReviseParseError, type ReviseInput, type Revision } from './revise-core';
 
-export const DEFAULT_CONTRACT_MODEL = 'gemini-2.5-pro';
+export const DEFAULT_CONTRACT_MODEL = 'gemini-3.8-flash';
 
 export async function aiComplete(system: string, user: string, ctx: { userId: string | null; contractId: string | null; operation?: string }): Promise<{ text: string; model: string }> {
   const [endpoints, modelSetting] = await Promise.all([resolveVisionEndpoints(), getSetting<string>('ai.contractModel')]);
