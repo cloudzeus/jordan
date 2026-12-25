@@ -67,7 +67,7 @@ export function StockBadge({ need }: { need: StockNeed | undefined }) {
 }
 
 /** Κάρτα «Απόθεμα & παραγγελία»: τι επαρκεί και τι πρέπει να παραγγελθεί (με αντιγραφή λίστας). */
-export function StockCard({ needs, loading }: { needs: StockNeed[]; loading: boolean }) {
+export function StockCard({ needs, loading, embedded }: { needs: StockNeed[]; loading: boolean; embedded?: boolean }) {
   const toOrder = needs.filter((n) => n.status === 'short' || n.status === 'none');
   const unknown = needs.filter((n) => n.status === 'unknown').length;
   const ok = needs.filter((n) => n.status === 'ok').length;
@@ -77,8 +77,10 @@ export function StockCard({ needs, loading }: { needs: StockNeed[]; loading: boo
     navigator.clipboard.writeText(text).then(() => toast.success('Η λίστα παραγγελίας αντιγράφηκε'), () => toast.error('Δεν επετράπη η αντιγραφή'));
   };
   return (
-    <section aria-labelledby="stock-h" className="rounded-xl border border-border bg-card p-3 shadow-xs">
-      <h2 id="stock-h" className="flex items-center gap-2 text-(length:--fs-13) font-semibold"><FiPackage className="size-4 text-muted-foreground" aria-hidden /> Απόθεμα & παραγγελία</h2>
+    <section aria-labelledby="stock-h" className={embedded ? '' : 'rounded-xl border border-border bg-card p-3 shadow-xs'}>
+      <h2 id="stock-h" className={embedded ? 'sr-only' : 'flex items-center gap-2 text-(length:--fs-13) font-semibold'}>
+        {!embedded && <FiPackage className="size-4 text-muted-foreground" aria-hidden />} Απόθεμα & παραγγελία
+      </h2>
       {!needs.length ? (
         <p className="mt-1.5 text-(length:--fs-12) text-muted-foreground">Θα δείτε εδώ αν επαρκεί το απόθεμα μόλις προσθέσετε υλικά από το μητρώο.</p>
       ) : (

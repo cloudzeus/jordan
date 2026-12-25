@@ -261,6 +261,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   const feeOf = (key: string) => crewTotal(active.map((l) => ({ ...l, partyId: l.partyKey })), key);
   const customerMs = milestoneCoverage(s.milestones.filter((m) => !m.partyKey).map((m) => m.amount), t.gross);
   const stock = useStock(active);
+  const [matTab, setMatTab] = React.useState<'bom' | 'stock'>('bom');
+  const toOrder = stock.needs.filter((n) => n.status === 'short' || n.status === 'none').length;
   const [reviseOpen, setReviseOpen] = React.useState(false);
   const bomLines = React.useMemo(() => active.map((l) => ({ ...l, partyId: l.partyKey ?? null })), [active]);
 
@@ -714,29 +716,27 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   const customerRequests = notes.filter((n) => n.authorKind === 'CUSTOMER' && !n.replyToId && (n.kind === 'QUESTION' || n.kind === 'CHANGE'));
   const openRequests = customerRequests.filter((n) => !n.resolved);
 
-  const totalsCard = (
-    <section aria-labelledby="c-total-h" className="rounded-xl border border-border bg-card p-4 shadow-xs">
-      <h2 id="c-total-h" className="text-(length:--fs-12) font-medium text-muted-foreground">Σύνολο προσφοράς</h2>
-      <p className="mt-0.5 text-(length:--fs-24) font-semibold tabular-nums">{eur(t.gross)}</p>
-      <dl className="mt-2 grid grid-cols-2 gap-y-1 text-(length:--fs-12)">
-        <dt className="text-muted-foreground">Καθαρή αξία</dt><dd className="text-right tabular-nums">{eur(t.net)}</dd>
-        <dt className="text-muted-foreground">ΦΠΑ {s.vatRate}%</dt><dd className="text-right tabular-nums">{eur(t.vat)}</dd>
-        {s.rooms.length > 0 && (<><dt className="text-muted-foreground">από χώρους</dt><dd className="text-right tabular-nums">{eur(s.rooms.reduce((a, r) => a + roomNet(s.lines, r.id), 0))}</dd></>)}
-      </dl>
+  // Σύνολο και αποθήκευση: μία μπάρα στην κορυφή, πάντα ορατή — η δεξιά στήλη έφυγε για να πάει
+  // όλο το πλάτος στα βήματα.
+  const topBar = (
+    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border bg-card/95 px-4 py-2 shadow-xs backdrop-blur-sm">
+      <span className="text-(length:--fs-11) text-muted-foreground">Σύνολο προσφοράς</span>
+      <span className="text-(length:--fs-18) font-semibold tabular-nums">{eur(t.gross)}</span>
+      <span className="text-(length:--fs-11) tabular-nums text-muted-foreground">Καθαρή {eur(t.net)} · ΦΠΑ {s.vatRate}% {eur(t.vat)}</span>
       {!ro && (
-        <>
-          <Button type="button" onClick={save} disabled={saving || (!dirty && !!initial)} className="mt-3 min-h-10 w-full gap-1.5">
+        <span className="ml-auto flex items-center gap-2.5">
+          <span className="hidden text-(length:--fs-11) text-muted-foreground sm:inline" aria-live="polite">{dirty ? 'Μη αποθηκευμένες αλλαγές' : initial ? 'Όλα αποθηκευμένα' : 'Νέο έργο'}</span>
+          <Button type="button" size="sm" onClick={save} disabled={saving || (!dirty && !!initial)} className="min-h-9 gap-1.5">
             {saving ? <FiLoader className="size-4 animate-spin" /> : <FiSave className="size-4" />}{initial ? 'Αποθήκευση' : 'Δημιουργία'}
           </Button>
-          <p className="mt-1.5 text-center text-(length:--fs-11) text-muted-foreground" aria-live="polite">{dirty ? 'Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν' : initial ? 'Όλα αποθηκευμένα' : 'Νέο έργο — ξεκινά ως προσφορά'}</p>
-        </>
+        </span>
       )}
-    </section>
+    </div>
   );
 
   return (
     <NotesProvider value={notesCtx}>
-    <div className="items-start gap-5 lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)_17.5rem]">
+    <div className="items-start gap-5 lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)]">
       {/* ── Αριστερή πλοήγηση βημάτων (αντικαθιστά το ατέρμονο scroll: μία ενότητα τη φορά) ── */}
       <nav aria-label="Βήματα προσφοράς" className="sticky top-4 z-10 mb-3 flex gap-1.5 overflow-x-auto lg:mb-0 lg:block lg:space-y-0.5 lg:overflow-visible">
         <p className="hidden px-2 pb-1 text-(length:--fs-11) font-medium uppercase tracking-wide text-muted-foreground lg:block">Βήματα</p>
@@ -757,6 +757,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
         })}
       </nav>
       <div className="min-w-0 space-y-3">
+        {topBar}
         {!ro && (todo.length > 0 || roomsNoMaterial > 0) && (
           <nav aria-label="Τι μένει" className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-4 py-2.5 text-(length:--fs-12)',
             todo.length ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950')}>
@@ -982,18 +983,24 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               </dl>
             </div>
           )}
-          <div className="mt-4 lg:hidden"><StockCard needs={stock.needs} loading={stock.loading} /></div>
         </Section>
 
-        {/* ── BOM: λίστα υλικών ανά είδος / χώρο ── */}
+        {/* ── Υλικά: λίστα ανά είδος/χώρο και απόθεμα, σε δύο καρτέλες (έφυγαν από τη δεξιά στήλη) ── */}
         {s.lines.length > 0 && (
-          <Section id="c-bom" n={null} collapsible title="Λίστα υλικών (BOM)"
-            badge={<span className="text-(length:--fs-12) font-normal text-muted-foreground">· {new Set(bomLines.filter((l) => l.kind === 'MATERIAL').map((l) => l.mtrl ?? l.name)).size} είδη</span>}
+          <Section id="c-bom" n={null} collapsible title="Υλικά, απόθεμα & παραγγελία"
+            badge={<span className="text-(length:--fs-12) font-normal text-muted-foreground">· {new Set(bomLines.filter((l) => l.kind === 'MATERIAL').map((l) => l.mtrl ?? l.name)).size} είδη{toOrder ? ` · ${toOrder} προς παραγγελία` : ''}</span>}
             hint="Τι χρειάζεται ανά είδος και ανά χώρο, τι έχουμε και τι πρέπει να παραγγελθεί">
-            <BomSection
-              lines={bomLines} rooms={s.rooms} stock={stock.stock} loading={stock.loading}
-              fileName={s.title.trim() || 'προσφορά'}
-            />
+            <div className="mb-2 inline-flex rounded-md border border-border p-0.5" role="tablist" aria-label="Προβολή υλικών">
+              {([['bom', 'Λίστα υλικών'], ['stock', 'Απόθεμα & παραγγελία']] as const).map(([k, l]) => (
+                <button key={k} type="button" role="tab" aria-selected={matTab === k} onClick={() => setMatTab(k)}
+                  className={cn('h-7 cursor-pointer rounded px-3 text-(length:--fs-12) font-medium', matTab === k ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
+                  {l}{k === 'stock' && toOrder > 0 ? ` (${toOrder})` : ''}
+                </button>
+              ))}
+            </div>
+            {matTab === 'bom'
+              ? <BomSection lines={bomLines} rooms={s.rooms} stock={stock.stock} loading={stock.loading} fileName={s.title.trim() || 'προσφορά'} />
+              : <StockCard embedded needs={stock.needs} loading={stock.loading} />}
           </Section>
         )}
 
@@ -1180,27 +1187,8 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
 
         {!ro && <RecipeLinesDialog open={fromRecipe} onOpenChange={setFromRecipe} onAdd={addFromRecipe} scope={s.offerScope} />}
 
-        {/* Κινητό/tablet: σύνολο + αποθήκευση πάντα ορατά */}
-        {!ro && (
-          <div className="sticky bottom-0 z-30 -mx-1 rounded-t-lg border border-b-0 border-border bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.25)] backdrop-blur-sm lg:hidden">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-(length:--fs-12) text-muted-foreground">{dirty ? 'Μη αποθηκευμένες αλλαγές' : initial ? 'Όλα αποθηκευμένα' : 'Νέο έργο'} · <span className="font-semibold text-foreground tabular-nums">{eur(t.gross)}</span></p>
-              <Button type="button" onClick={save} disabled={saving || (!dirty && !!initial)} className="min-h-10 gap-1.5">
-                {saving ? <FiLoader className="size-4 animate-spin" /> : <FiSave className="size-4" />}{initial ? 'Αποθήκευση' : 'Δημιουργία'}
-              </Button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* ── Δεξιά στήλη: πρόοδος, σύνολο, απόθεμα ── */}
-      <aside className="sticky top-4 hidden space-y-3 lg:block" aria-label="Σύνοψη προσφοράς">
-        {totalsCard}
-        <StockCard needs={stock.needs} loading={stock.loading} />
-        {!ro && s.rooms.length === 0 && (
-          <p className="flex items-start gap-1.5 px-1 text-(length:--fs-11) text-muted-foreground"><FiEdit3 className="mt-0.5 size-3 shrink-0" aria-hidden />Συμβουλή: με κάτοψη τα τετραγωνικά και το ποσό ανά χώρο βγαίνουν αυτόματα.</p>
-        )}
-      </aside>
     </div>
     </NotesProvider>
   );
