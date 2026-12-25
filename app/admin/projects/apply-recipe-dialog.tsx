@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { RegistrySearch } from '@/components/admin/registry-search';
-import { RECIPE_KIND_META, parseDecimal, recipeForArea } from '@/lib/install-recipes-core';
+import { RECIPE_KINDS, RECIPE_KIND_META, parseDecimal, recipeForArea } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { emitProjectRefresh } from './project-events';
 import { StockBadge, useStock } from './contracts/editor/stock';
@@ -126,7 +126,7 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
                       className="h-9 w-full cursor-pointer rounded-lg border border-input bg-background px-2 text-(length:--fs-13) outline-hidden focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
                       <option value="">— Διαλέξτε —</option>
-                      {(['TILE', 'STONE', 'CEMENT_MORTAR'] as const).map((k) => {
+                      {RECIPE_KINDS.map((k) => {
                         const group = recipes.filter((r) => r.kind === k);
                         return group.length ? (
                           <optgroup key={k} label={RECIPE_KIND_META[k].plural}>

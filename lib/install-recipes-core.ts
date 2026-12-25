@@ -1,13 +1,14 @@
 // Συνταγές τοποθέτησης — καθαρή λογική (χωρίς βάση), κοινή για server και client.
 // Όλα τα ποσά είναι ΑΝΑ ΤΕΤΡΑΓΩΝΙΚΟ· η φύρα προσαυξάνει την ποσότητα: ποσ. × (1 + φύρα/100).
 
-export const RECIPE_KINDS = ['TILE', 'STONE', 'CEMENT_MORTAR'] as const;
+export const RECIPE_KINDS = ['TILE', 'STONE', 'CEMENT_MORTAR', 'MOSAIC'] as const;
 export type RecipeKind = (typeof RECIPE_KINDS)[number];
 
 export const RECIPE_KIND_META: Record<RecipeKind, { label: string; plural: string; color: string }> = {
   TILE: { label: 'Πλακάκι', plural: 'Πλακάκια', color: '#0E7490' },
   STONE: { label: 'Πέτρα', plural: 'Πέτρες', color: '#92400E' },
   CEMENT_MORTAR: { label: 'Τσιμεντοκονία', plural: 'Τσιμεντοκονίες', color: '#4B5563' },
+  MOSAIC: { label: 'Μωσαϊκό', plural: 'Μωσαϊκά', color: '#7C3AED' },
 };
 
 // ── Τι περιλαμβάνει η προσφορά (4 σενάρια) ────────────────────────────────────────────────────

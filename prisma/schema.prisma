@@ -3582,25 +3582,25 @@ model SupplierProduct {
 // SoftOne (το setData σε ITEGROUP/SRVGROUP έσβησε γραμμή — atelier 2026-10-17): δημιουργούνται από το
 // SoftOne και εδώ μόνο συνδέονται (`softoneId`). Η εμπορική κατηγορία (MTRCATEGORY) δεν αγγίζεται.
 model ItemGroup {
-  id          Int         @id @default(autoincrement())
-  key         String // π.χ. «G_TILES», «V_APPLY»
-  sodtype     Int // 51 είδη · 52 υπηρεσίες
-  level       Int // βάθος (1 = κορυφή)
-  sohCode     String // «Κωδικός ιεραρχίας», π.χ. «1.01»
-  code        String // σύντμηση (CODE ≤ 10)
-  name        String
-  description String?
-  parentId    Int?
-  parent      ItemGroup?  @relation("ItemGroupTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children    ItemGroup[] @relation("ItemGroupTree")
-  softoneId   Int? // MTRGROUP στο SoftOne (null = δεν υπάρχει ακόμα)
+  id           Int         @id @default(autoincrement())
+  key          String // π.χ. «G_TILES», «V_APPLY»
+  sodtype      Int // 51 είδη · 52 υπηρεσίες
+  level        Int // βάθος (1 = κορυφή)
+  sohCode      String // «Κωδικός ιεραρχίας», π.χ. «1.01»
+  code         String // σύντμηση (CODE ≤ 10)
+  name         String
+  description  String?
+  parentId     Int?
+  parent       ItemGroup?  @relation("ItemGroupTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children     ItemGroup[] @relation("ItemGroupTree")
+  softoneId    Int? // MTRGROUP στο SoftOne (null = δεν υπάρχει ακόμα)
   // Σύνδεση με εμπορική κατηγορία (SoftoneClassification.code, kind=CATEGORY, ίδιο sodtype) — ΤΟΠΙΚΟ:
   // προσυμπληρώνει την εμπορική κατηγορία στα νέα είδη της ομάδας. ΔΕΝ γράφεται ποτέ στο SoftOne.
   categoryCode Int?
-  order       Int         @default(0)
-  isActive    Boolean     @default(true)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  order        Int         @default(0)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   assignments ItemGroupAssignment[]
 
@@ -3745,57 +3745,58 @@ model DashboardLayout {
 // από τεχνικές εταιρίες/συνεργεία για λογαριασμό μας).
 // ============================================================
 model Contract {
-  id            String    @id @default(cuid())
-  number        Int       @unique @default(autoincrement()) // «ΣΥΜ-000123»
-  title         String
-  summary       String    @default("")
-  kind          String // PRODUCT · PRODUCT_INSTALL · SUBCONTRACT
-  stage         String    @default("OFFER") // OFFER · CONTRACT
+  id             String        @id @default(cuid())
+  number         Int           @unique @default(autoincrement()) // «ΣΥΜ-000123»
+  title          String
+  summary        String        @default("")
+  kind           String // PRODUCT · PRODUCT_INSTALL · SUBCONTRACT
+  stage          String        @default("OFFER") // OFFER · CONTRACT
   /// DRAFT → SENT → ACCEPTED (γίνεται CONTRACT) → ACTIVE → COMPLETED · CANCELLED
-  status        String    @default("DRAFT")
-  trdr          Int? // πελάτης SoftOne
-  customerName  String? // στιγμιότυπο (ή πελάτης εκτός SoftOne)
-  customerEmail String?
-  customerPhone String?
-  prjc          Int? // συνδεδεμένο έργο SoftOne
+  status         String        @default("DRAFT")
+  trdr           Int? // πελάτης SoftOne
+  customerName   String? // στιγμιότυπο (ή πελάτης εκτός SoftOne)
+  customerEmail  String?
+  customerPhone  String?
+  prjc           Int? // συνδεδεμένο έργο SoftOne
   /// Δυνητικός πελάτης (μόνο στην εφαρμογή) — με την αποδοχή γίνεται πελάτης SoftOne και γεμίζει το `trdr`.
-  prospectId    Int?
-  prospect      Prospect? @relation(fields: [prospectId], references: [id], onDelete: SetNull)
+  prospectId     Int?
+  prospect       Prospect?     @relation(fields: [prospectId], references: [id], onDelete: SetNull)
   // Τοποθεσία (ίδια μορφή με ProjectSite — αντιγράφεται εκεί όταν συνδεθεί PRJC)
-  siteAddress   String?
-  siteZip       String?
-  siteDistrict  String?
-  siteCity      String?
-  siteFormatted String?
-  siteLat       Float?
-  siteLng       Float?
-  siteSource    String?
+  siteAddress    String?
+  siteZip        String?
+  siteDistrict   String?
+  siteCity       String?
+  siteFormatted  String?
+  siteLat        Float?
+  siteLng        Float?
+  siteSource     String?
   /// Η αποθηκευμένη τοποθεσία του πελάτη (πύλη) — τα site* παραπάνω είναι το στιγμιότυπο της διεύθυνσης.
   customerSiteId String?
   customerSite   CustomerSite? @relation(fields: [customerSiteId], references: [id], onDelete: SetNull)
-  sitePrecision String?
-  startDate     DateTime? @db.Date
-  endDate       DateTime? @db.Date
-  validUntil    DateTime? @db.Date // ισχύς προσφοράς
-  vatRate       Float     @default(24)
+  sitePrecision  String?
+  startDate      DateTime?     @db.Date
+  endDate        DateTime?     @db.Date
+  validUntil     DateTime?     @db.Date // ισχύς προσφοράς
+  vatRate        Float         @default(24)
   /// Τι περιλαμβάνει η προσφορά (σενάρια 1–4, lib/install-recipes-core.ts → OFFER_SCOPES):
   /// MATERIAL · MATERIAL_PLUS · FULL · NO_ACCESSORIES. Κόβει βοηθητικά υλικά ή/και εργασία από τις συνταγές.
-  offerScope    String    @default("FULL")
-  terms         String? // ειδικοί όροι που θέλει ο χρήστης να μπουν στη σύμβαση
+  offerScope     String        @default("FULL")
+  terms          String? // ειδικοί όροι που θέλει ο χρήστης να μπουν στη σύμβαση
   /// Ευανάγνωστη περιγραφή του έργου για τον πελάτη (AI από περίληψη + χώρους + γραμμές, διορθώσιμη)
-  customerText  String?
+  customerText   String?
   /// Τρέχουσα έκδοση (σε επεξεργασία). Οι «παγωμένες» εκδόσεις ζουν στο ContractRevision.
-  revision      Int       @default(1)
+  revision       Int           @default(1)
   /// Επιλογή ανά ομάδα εναλλακτικών ({ "room:abc": "B" }) — λείπει = A. Την ορίζει ο πελάτης (πύλη) ή το προσωπικό.
-  optionChoices Json      @default("{}")
-  acceptedAt    DateTime?
-  activatedAt   DateTime?
-  completedAt   DateTime?
-  createdById   String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  optionChoices  Json          @default("{}")
+  acceptedAt     DateTime?
+  activatedAt    DateTime?
+  completedAt    DateTime?
+  createdById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   lines       ContractLine[]
+  areas       ContractArea[]
   parties     ContractParty[]
   members     ContractMember[]
   milestones  ContractMilestone[]
@@ -3820,26 +3821,72 @@ model Contract {
 
 /// Χρονοδιάγραμμα της προσφοράς (πριν από την αποδοχή): εργασίες με διάρκεια, έναρξη ή εξαρτήσεις
 /// (Gantt). Με την ενεργοποίηση γίνονται εργασίες του έργου (`projectTaskId`), μαζί με τις φωτογραφίες.
-model ContractTask {
-  id              String    @id @default(cuid())
-  contractId      String
-  contract        Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  name            String
-  description     String?
-  durationValue   Float     @default(1)
-  durationUnit    String    @default("DAYS")
-  startDate       DateTime? @db.Date
-  /// id άλλων ContractTask (finish-to-start)
-  dependsOn       String[]  @default([])
-  /// Χώρος της κάτοψης που αφορά (προαιρετικό)
-  roomId          String?
-  customerVisible Boolean   @default(true)
-  /// Φωτογραφίες (EntityFile) — π.χ. από σημείωση της κάτοψης
-  photoFileIds    String[]  @default([])
-  sortOrder       Int       @default(0)
-  projectTaskId   String?
+/// Χώρος εφαρμογής: η αυλή, η πισίνα, το σαλόνι. Υπο-έργο με δικά του υλικά, συνεργεία και κόστος.
+/// Υπάρχει και χωρίς κάτοψη — η κάτοψη τον ΓΕΜΙΖΕΙ (`roomId`), δεν τον γεννάει αποκλειστικά.
+model ContractArea {
+  id         String         @id @default(cuid())
+  contractId String
+  contract   Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  name       String
+  kind       AreaKind       @default(INDOOR)
+  /// Δάπεδο και τοίχοι χωριστά: ο υπολογισμός γραμμών τα θέλει και τα δύο (lib/contracts/room-lines.ts).
+  floorM2    Float          @default(0)
+  wallsM2    Float          @default(0)
+  /// FloorPlan.data.rooms[].id όταν ο χώρος ήρθε από κάτοψη· αλλιώς κενό.
+  roomId     String?
+  sortOrder  Int            @default(0)
+  tasks      ContractTask[]
 
   @@index([contractId, sortOrder])
+}
+
+/// «Εργασία»: η απομονωμένη δουλειά μέσα σε έναν χώρο (στεγάνωση, μετά πλακάκι). Είναι ΤΑΥΤΟΧΡΟΝΑ
+/// η εργασία του χρονοδιαγράμματος — ένα αντικείμενο κρατά υλικά, συνεργείο, κόστος, διάρκεια και σειρά.
+model ContractTask {
+  id               String         @id @default(cuid())
+  contractId       String
+  contract         Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  name             String
+  description      String?
+  durationValue    Float          @default(1)
+  durationUnit     String         @default("DAYS")
+  startDate        DateTime?      @db.Date
+  /// id άλλων ContractTask (finish-to-start)
+  dependsOn        String[]       @default([])
+  /// Χώρος της κάτοψης που αφορά (προαιρετικό)
+  roomId           String?
+  /// Ο χώρος εφαρμογής στον οποίο ανήκει η εργασία.
+  areaId           String?
+  area             ContractArea?  @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  /// Το συνεργείο που την αναλαμβάνει. Η αποθήκευση το καθρεφτίζει στις γραμμές της (PDF συνεργείου).
+  partyId          String?
+  party            ContractParty? @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  crewFee          Float?
+  /// Το κύριο υλικό της εργασίας (πέτρα, πλακάκι, τσιμεντοκονία) και η συνταγή τοποθέτησής του.
+  /// ΕΔΩ ζει η επιλογή υλικού, όχι στον χώρο: χώρος χωρίς κάτοψη δεν είχε πού να την κρατήσει.
+  mtrl             Int?
+  mtrlCode         String?
+  mtrlName         String?
+  mtrlUnit         String?
+  recipeId         String?
+  /// Τι παραδίδεται, σε λίστα. Η κατάσταση «έγινε» ανήκει στο έργο, όχι στην προσφορά.
+  deliverables     String[]       @default([])
+  /// Εξωτερική δουλειά που θέλει καλό καιρό — περνά στο χρονοδιάγραμμα και στο αίτημα συνεργείου.
+  weatherDependent Boolean        @default(false)
+  /// Το διάστημα που ΘΕΛΟΥΜΕ να γίνει· η διαθεσιμότητα έρχεται ως απάντηση στο RfpRecipient.
+  wantedFrom       DateTime?      @db.Date
+  wantedTo         DateTime?      @db.Date
+  customerVisible  Boolean        @default(true)
+  /// Φωτογραφίες (EntityFile) — π.χ. από σημείωση της κάτοψης
+  photoFileIds     String[]       @default([])
+  sortOrder        Int            @default(0)
+  projectTaskId    String?
+  lines            ContractLine[]
+  rfps             Rfp[]
+
+  @@index([contractId, sortOrder])
+  @@index([areaId])
+  @@index([partyId])
 }
 
 /// Σημείωση / ειδική οδηγία σε σημείο της προσφοράς (γενικά, χώρος, πληρωμή, εργασία) — από τον
@@ -4027,31 +4074,35 @@ model Prospect {
 // Υλικά & υπηρεσίες. Όνομα/μονάδα ως στιγμιότυπο. `partyId` = το συνεργείο που εκτελεί τη γραμμή,
 // `crewFee` = η αμοιβή του για αυτή (μπαίνει στη δική του σύμβαση, ΠΟΤΕ στου πελάτη).
 model ContractLine {
-  id         String         @id @default(cuid())
-  contractId String
-  contract   Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  kind       String // MATERIAL · SERVICE
-  mtrl       Int?
-  code       String?
-  name       String
-  unit       String?
-  qty        Float          @default(1)
-  unitPrice  Float          @default(0)
-  discount   Float          @default(0) // %
-  notes      String?
-  partyId    String?
-  party      ContractParty? @relation(fields: [partyId], references: [id], onDelete: SetNull)
-  crewFee    Float?
+  id          String         @id @default(cuid())
+  contractId  String
+  contract    Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind        String // MATERIAL · SERVICE
+  mtrl        Int?
+  code        String?
+  name        String
+  unit        String?
+  qty         Float          @default(1)
+  unitPrice   Float          @default(0)
+  discount    Float          @default(0) // %
+  notes       String?
+  partyId     String?
+  party       ContractParty? @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  crewFee     Float?
   /// Χώρος της κάτοψης (FloorPlan.data.rooms[].id) που παρήγαγε τη γραμμή — ξαναϋπολογίζεται μαζί του.
-  roomId     String?
+  roomId      String?
   /// Εναλλακτικές επιλογές: ομάδα («room:<id>» ή «line:<key>») και επιλογή A/B. Κενό = πάντα μέσα.
   optionGroup String?
   option      String?
   /// Η επιλογή της ομάδας που ΔΕΝ έχει διαλεχτεί (Contract.optionChoices): εκτός συνόλων, PDF, έργου.
   inactive    Boolean        @default(false)
-  sortOrder  Int            @default(0)
+  /// Η εργασία στην οποία ανήκει η γραμμή. Το partyId παραμένει, καθρεφτισμένο από την εργασία.
+  taskId      String?
+  task        ContractTask?  @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  sortOrder   Int            @default(0)
 
   @@index([contractId, sortOrder])
+  @@index([taskId])
 }
 
 // Συνεργεία / τεχνικές εταιρίες / μάστοροι: προμηθευτής SoftOne (TRDR) ή Συνεργάτης (Partner).
@@ -4070,6 +4121,7 @@ model ContractParty {
   scope      String? // τι αναλαμβάνει (ελεύθερο κείμενο, πέρα από τις γραμμές)
   sortOrder  Int                 @default(0)
   lines      ContractLine[]
+  tasks      ContractTask[]
   milestones ContractMilestone[]
   documents  ContractDocument[]
 
@@ -4130,12 +4182,17 @@ model Rfp {
   specsFileName      String?
   specsSha256        String? // αποτύπωμα του PDF που είδε/αποδέχτηκε ο παραλήπτης
   awardedRecipientId String?
+  /// Η εργασία που ζητάμε. Το αίτημα αφορά ΜΙΑ εργασία, όχι όλη τη σύμβαση: τα specs και το
+  /// αντικείμενο βγαίνουν από αυτήν. Κενό μόνο σε παλιά αιτήματα, πριν τους χώρους εφαρμογής.
+  taskId             String?
+  task               ContractTask?  @relation(fields: [taskId], references: [id], onDelete: SetNull)
   createdById        String?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   recipients         RfpRecipient[]
 
   @@index([contractId])
+  @@index([taskId])
 }
 
 model RfpRecipient {
@@ -4225,10 +4282,62 @@ enum RecipeMaterialKind {
   TILE // πλακάκι
   STONE // πέτρα
   CEMENT_MORTAR // τσιμεντοκονία
+  MOSAIC // μωσαϊκό
+}
+
+/// Τι ΕΙΝΑΙ μια γραμμή συνταγής. Χωρίς αυτό το σύστημα δεν μπορεί να πει «έβαλες πέτρα, όχι κόλλα».
+enum RecipeLineRole {
+  ADHESIVE // κόλλα
+  GROUT // αρμόστοκος
+  PRIMER // αστάρι
+  SEALER // εμποτισμός / προστασία
+  WATERPROOFING // στεγάνωση
+  REINFORCEMENT // ενίσχυση, πλέγμα
+  PROFILE // προφίλ, γωνιόκρανα
+  OTHER // ό,τι άλλο
+}
+
+/// Από πού ξέρουμε πόσο υλικό χρειάζεται ανά τετραγωνικό.
+enum NormSource {
+  RECIPE // από τη συνταγή μας
+  DATASHEET // από το τεχνικό φυλλάδιο του κατασκευαστή
+  OWNER // από τον υπεύθυνο
+  HISTORY // από προηγούμενες εγκαταστάσεις
+}
+
+/// Είδος χώρου εφαρμογής: κρίνει αν θέλει στεγάνωση και αν η δουλειά εξαρτάται από τον καιρό.
+enum AreaKind {
+  OUTDOOR // εξωτερικός
+  INDOOR // εσωτερικός
+  WET // υγρός χώρος (μπάνιο, πισίνα)
+}
+
+/// Πρότυπο κατανάλωσης ανά τετραγωνικό: πιάνει «πολλή κόλλα» ή «πολύ λίγο αστάρι».
+/// Είτε για συγκεκριμένο είδος (`mtrl`), είτε γενικά για συνδυασμό υλικού και ρόλου.
+model MaterialNorm {
+  id          String              @id @default(cuid())
+  mtrl        Int?
+  kind        RecipeMaterialKind?
+  role        RecipeLineRole
+  minPerSqm   Float?
+  maxPerSqm   Float?
+  /// Η μονάδα στην οποία ισχύουν τα όρια· σύγκριση μόνο με γραμμή ίδιας μονάδας.
+  unit        String?
+  source      NormSource
+  sourceUrl   String?
+  /// Αυτούσιο απόσπασμα της πηγής — μπαίνει στο μήνυμα της ειδοποίησης.
+  sourceQuote String?
+  note        String?
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([mtrl])
+  @@index([kind, role])
 }
 
 model InstallRecipe {
-  id              String              @id @default(cuid())
+  id              String                   @id @default(cuid())
   name            String
   kind            RecipeMaterialKind
   description     String?
@@ -4237,17 +4346,17 @@ model InstallRecipe {
   mtrlCode        String?
   mtrlName        String?
   mtrlUnit        String?
-  materialPrice   Float               @default(0) // τιμή κύριου υλικού ανά m²
-  wastePct        Float               @default(0) // φύρα κύριου υλικού (%)
-  laborCostPerSqm Float               @default(0) // εργατικό κόστος ανά m²
+  materialPrice   Float                    @default(0) // τιμή κύριου υλικού ανά m²
+  wastePct        Float                    @default(0) // φύρα κύριου υλικού (%)
+  laborCostPerSqm Float                    @default(0) // εργατικό κόστος ανά m²
   // Υπηρεσία (MTRL) με την οποία μπαίνουν τα εργατικά στον προϋπολογισμό έργου — προαιρετική
   laborMtrl       Int?
   laborCode       String?
   laborName       String?
   copiedFromId    String? // συνταγή-πηγή όταν φτιάχτηκε με αντιγραφή
   createdById     String?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
   lines           InstallRecipeLine[]
   // Σύνθετη συνταγή: αριθμημένα στάδια (1..6) που είναι ΑΝΑΦΟΡΕΣ σε άλλες (απλές) συνταγές.
   components      InstallRecipeComponent[] @relation("RecipeParent")
@@ -4273,18 +4382,20 @@ model InstallRecipeComponent {
 }
 
 model InstallRecipeLine {
-  id        String        @id @default(cuid())
+  id        String         @id @default(cuid())
   recipeId  String
-  recipe    InstallRecipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  recipe    InstallRecipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
   mtrl      Int // SoftOne MTRL (βοηθητικό υλικό)
   code      String
   name      String
   unit      String?
   qtyPerSqm Float // ποσότητα ανά m² (στη βασική μονάδα του είδους)
-  wastePct  Float         @default(0) // φύρα (%)
-  unitPrice Float         @default(0) // τιμή ανά μονάδα
+  wastePct  Float          @default(0) // φύρα (%)
+  unitPrice Float          @default(0) // τιμή ανά μονάδα
+  /// Τι είναι η γραμμή — τροφοδοτεί τον έλεγχο «τι λείπει από αυτή την τοποθέτηση».
+  role      RecipeLineRole @default(OTHER)
   notes     String?
-  sortOrder Int           @default(0)
+  sortOrder Int            @default(0)
 
   @@index([recipeId, sortOrder])
 }
@@ -4353,8 +4464,8 @@ model Message {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model ScheduledTask {
-  key       String  @id // κλειδί του μητρώου (lib/scheduled-tasks/registry.ts)
-  enabled   Boolean @default(true)
+  key       String    @id // κλειδί του μητρώου (lib/scheduled-tasks/registry.ts)
+  enabled   Boolean   @default(true)
   /// Κάθε πόσα λεπτά. Κενό ⇒ ισχύει το `dailyAt`, αλλιώς η προεπιλογή του μητρώου.
   everyMin  Int?
   /// «HH:MM» σε ώρα Αθήνας, για τις ημερήσιες. Υπερισχύει του `everyMin`.
@@ -4368,11 +4479,11 @@ model ScheduledTask {
 }
 
 model ScheduledTaskRun {
-  id        String   @id @default(cuid())
+  id        String        @id @default(cuid())
   key       String
-  startedAt DateTime @default(now())
-  ms        Int      @default(0)
-  ok        Boolean  @default(false)
+  startedAt DateTime      @default(now())
+  ms        Int           @default(0)
+  ok        Boolean       @default(false)
   /// Σύνοψη («1595 παραστατικά») ή το μήνυμα του σφάλματος.
   message   String?
   trigger   String // worker | manual
