@@ -164,3 +164,59 @@ describe('PDF', () => {
     expect(party.getPageCount()).toBeGreaterThan(without.getPageCount());
   });
 });
+
+describe('χώροι εφαρμογής και εργασίες', () => {
+  const base = { title: 'Μύκονος', kind: 'SUBCONTRACT', trdr: 12, lines: [], parties: [], milestones: [] };
+  const area = { key: 'a1', name: 'Αυλή', kind: 'OUTDOOR', floorM2: 120, wallsM2: 0 };
+  const work = { key: 'w1', name: 'Πλακάκι', areaKey: 'a1' };
+
+  it('δέχεται χώρο με εργασία και γραμμή πάνω της', () => {
+    const r = contractInput.safeParse({
+      ...base,
+      areas: [area],
+      tasks: [work],
+      lines: [{ kind: 'MATERIAL', name: 'Πλακάκι 60x60', qty: 120, unitPrice: 20, taskKey: 'w1' }],
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('απορρίπτει εργασία σε χώρο που αφαιρέθηκε', () => {
+    const r = contractInput.safeParse({ ...base, areas: [area], tasks: [{ key: 'w1', name: 'Χ', areaKey: 'ΧΑΜΕΝΟ' }] });
+    expect(r.success).toBe(false);
+  });
+
+  it('απορρίπτει γραμμή σε εργασία που αφαιρέθηκε', () => {
+    const r = contractInput.safeParse({ ...base, areas: [area], tasks: [work], lines: [{ kind: 'MATERIAL', name: 'Χ', taskKey: 'ΧΑΜΕΝΗ' }] });
+    expect(r.success).toBe(false);
+  });
+
+  it('απορρίπτει κύκλο εξαρτήσεων ανάμεσα σε εργασίες', () => {
+    const r = contractInput.safeParse({
+      ...base,
+      areas: [area],
+      tasks: [{ ...work, dependsOn: ['w2'] }, { key: 'w2', name: 'Στεγάνωση', areaKey: 'a1', dependsOn: ['w1'] }],
+    });
+    expect(r.success).toBe(false);
+    expect(!r.success && JSON.stringify(r.error.issues)).toContain('κύκλο');
+  });
+
+  it('δέχεται χώρο χωρίς τετραγωνικά — η οθόνη τα ζητά, το σχήμα δεν τα επιβάλλει', () => {
+    const r = contractInput.safeParse({ ...base, areas: [{ key: 'a1', name: 'Αποθήκη' }] });
+    expect(r.success).toBe(true);
+    expect(r.success && r.data.areas?.[0]).toMatchObject({ kind: 'INDOOR', floorM2: 0, wallsM2: 0 });
+  });
+
+  it('κρατά το επιθυμητό διάστημα και την εξάρτηση από τον καιρό στην εργασία', () => {
+    const r = contractInput.safeParse({
+      ...base, areas: [area],
+      tasks: [{ ...work, weatherDependent: true, wantedFrom: '2027-04-01', wantedTo: '2027-05-15', deliverables: ['Καθαρή επιφάνεια', 'Αρμοί'] }],
+    });
+    expect(r.success).toBe(true);
+    expect(r.success && r.data.tasks?.[0]).toMatchObject({ weatherDependent: true, deliverables: ['Καθαρή επιφάνεια', 'Αρμοί'] });
+  });
+
+  it('απορρίπτει εργασία με λήξη πριν την έναρξη του επιθυμητού διαστήματος', () => {
+    const r = contractInput.safeParse({ ...base, areas: [area], tasks: [{ ...work, wantedFrom: '2027-05-01', wantedTo: '2027-04-01' }] });
+    expect(r.success).toBe(false);
+  });
+});

@@ -2,6 +2,7 @@
 // προς το AI και η ανάγνωση της απάντησής του. Χωρίς βάση/δίκτυο — δοκιμάζεται με vitest.
 import { z } from 'zod';
 import { roomMaterial } from '@/lib/floorplan/saved';
+import { orderWorks } from './areas-core';
 import { OFFER_SCOPES } from '@/lib/install-recipes-core';
 
 export const CONTRACT_KINDS = ['PRODUCT', 'PRODUCT_INSTALL', 'SUBCONTRACT'] as const;
@@ -107,6 +108,8 @@ export const lineInput = z.object({
   crewFee: num(0).nullish().transform((v) => v ?? null),
   /** Χώρος της κάτοψης που παρήγαγε τη γραμμή (ξαναϋπολογίζεται όταν αλλάξει το υλικό του χώρου). */
   roomId: optStr(64),
+  /** Η εργασία στην οποία ανήκει η γραμμή (`PlanTaskInput.key`). Το συνεργείο έρχεται από εκεί. */
+  taskKey: optStr(64),
   /** Εναλλακτικές επιλογές (lib/contracts/options-core.ts): ομάδα + A/B. */
   optionGroup: optStr(80),
   option: z.enum(['A', 'B']).nullish().transform((v) => v ?? null),
@@ -132,7 +135,20 @@ export const milestoneInput = z.object({
   amount: num(0).default(0),
   status: z.enum(['PENDING', 'DONE', 'PAID']).default('PENDING'),
 });
-/** Εργασία του χρονοδιαγράμματος της προσφοράς. `key` = id της εγγραφής ή προσωρινό· οι εξαρτήσεις με keys. */
+/** Χώρος εφαρμογής: η αυλή, η πισίνα, το σαλόνι. Υπο-έργο με δικά του υλικά και συνεργεία.
+ *  `key` = id της εγγραφής ή προσωρινό. Υπάρχει και χωρίς κάτοψη· το `roomId` τον δένει με μία. */
+export const areaInput = z.object({
+  key: z.string().min(1).max(64),
+  name: z.string().trim().min(1, 'Κάθε χώρος χρειάζεται όνομα').max(200),
+  kind: z.enum(['OUTDOOR', 'INDOOR', 'WET']).default('INDOOR'),
+  floorM2: num(0, 1e6).default(0),
+  wallsM2: num(0, 1e6).default(0),
+  roomId: optStr(64),
+});
+export type AreaInput = z.infer<typeof areaInput>;
+
+/** «Εργασία»: η απομονωμένη δουλειά μέσα σε έναν χώρο, ΚΑΙ η εργασία του χρονοδιαγράμματος.
+ *  `key` = id της εγγραφής ή προσωρινό· οι εξαρτήσεις με keys. */
 export const planTaskInput = z.object({
   key: z.string().min(1).max(64),
   name: z.string().trim().min(1, 'Κάθε εργασία χρειάζεται όνομα').max(200),
@@ -142,8 +158,23 @@ export const planTaskInput = z.object({
   startDate: dateStr,
   dependsOn: z.array(z.string().min(1).max(64)).max(50).default([]),
   roomId: optStr(64),
+  /** Ο χώρος εφαρμογής (`AreaInput.key`). Κενό μόνο σε παλιά χρονοδιαγράμματα. */
+  areaKey: optStr(64),
+  /** Το συνεργείο (`ContractPartyInput.key`) και η αμοιβή του για ΑΥΤΗ την εργασία. */
+  partyKey: optStr(64),
+  crewFee: num(0).nullish().transform((v) => v ?? null),
+  /** Το κύριο υλικό και η συνταγή τοποθέτησής του — εδώ ζει η επιλογή, όχι στον χώρο. */
+  material: roomMaterial.nullish().transform((v) => v ?? null),
+  deliverables: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
+  /** Εξωτερική δουλειά που θέλει καλό καιρό. */
+  weatherDependent: z.boolean().default(false),
+  /** Το διάστημα που ΘΕΛΟΥΜΕ να γίνει· η διαθεσιμότητα έρχεται ως απάντηση του συνεργείου. */
+  wantedFrom: dateStr,
+  wantedTo: dateStr,
   customerVisible: z.boolean().default(true),
   photoFileIds: z.array(z.string().min(1).max(64)).max(30).default([]),
+}).refine((t) => !(t.wantedFrom && t.wantedTo && t.wantedTo < t.wantedFrom), {
+  message: 'Το επιθυμητό διάστημα τελειώνει πριν αρχίσει', path: ['wantedTo'],
 });
 export type PlanTaskInput = z.infer<typeof planTaskInput>;
 
@@ -178,6 +209,8 @@ export const contractInput = z.object({
   floorPlanId: z.string().min(1).max(64).nullish(),
   /** Υλικό/συνταγή ανά χώρο, όπως ορίστηκε στη φόρμα — γράφεται και στη χαρτογράφηση. */
   roomMaterials: z.array(z.object({ roomId: z.string().min(1).max(64), material: roomMaterial.nullable(), materialB: roomMaterial.nullish().transform((v) => v ?? null) })).max(300).optional(),
+  /** Χώροι εφαρμογής — `undefined` = καμία αλλαγή (παλιοί clients). */
+  areas: z.array(areaInput).max(100).optional(),
   lines: z.array(lineInput).max(500).default([]),
   parties: z.array(partyInput).max(50).default([]),
   members: z.array(z.string().min(1).max(64)).max(50).default([]),
@@ -193,6 +226,20 @@ export const contractInput = z.object({
   if (!allowsCrews(c.kind) && c.parties.length) ctx.addIssue({ code: 'custom', message: 'Ο τύπος «Μόνο προϊόν» δεν έχει συνεργεία', path: ['parties'] });
   for (const l of c.lines) if (l.partyKey && !keys.has(l.partyKey)) ctx.addIssue({ code: 'custom', message: `Η γραμμή «${l.name}» δείχνει σε συνεργείο που αφαιρέθηκε`, path: ['lines'] });
   for (const m of c.milestones) if (m.partyKey && !keys.has(m.partyKey)) ctx.addIssue({ code: 'custom', message: `Το milestone «${m.title}» δείχνει σε συνεργείο που αφαιρέθηκε`, path: ['milestones'] });
+  // Χώροι ⇄ εργασίες ⇄ γραμμές: κάθε αναφορά πρέπει να βρίσκει τον στόχο της, αλλιώς η οθόνη
+  // δείχνει ορφανά που ο χρήστης δεν μπορεί να εξηγήσει.
+  const areaKeys = new Set((c.areas ?? []).map((a) => a.key));
+  const taskKeys = new Set((c.tasks ?? []).map((t) => t.key));
+  for (const t of c.tasks ?? []) {
+    if (t.areaKey && !areaKeys.has(t.areaKey)) ctx.addIssue({ code: 'custom', message: `Η εργασία «${t.name}» δείχνει σε χώρο που αφαιρέθηκε`, path: ['tasks'] });
+    if (t.partyKey && !keys.has(t.partyKey)) ctx.addIssue({ code: 'custom', message: `Η εργασία «${t.name}» δείχνει σε συνεργείο που αφαιρέθηκε`, path: ['tasks'] });
+  }
+  for (const l of c.lines) if (l.taskKey && !taskKeys.has(l.taskKey)) ctx.addIssue({ code: 'custom', message: `Η γραμμή «${l.name}» δείχνει σε εργασία που αφαιρέθηκε`, path: ['lines'] });
+  const cyc = c.tasks?.length ? orderWorks(c.tasks.map((t) => ({ id: t.key, dependsOn: t.dependsOn }))).cycle : null;
+  if (cyc) {
+    const name = (k: string) => c.tasks?.find((t) => t.key === k)?.name ?? k;
+    ctx.addIssue({ code: 'custom', message: `Οι εργασίες περιμένουν η μία την άλλη σε κύκλο: ${cyc.map(name).join(' → ')}`, path: ['tasks'] });
+  }
 });
 export type ContractInput = z.infer<typeof contractInput>;
 

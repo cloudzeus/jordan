@@ -38,6 +38,7 @@ export async function getContract(id: string) {
       milestones: { orderBy: { sortOrder: 'asc' } },
       documents: { orderBy: { createdAt: 'desc' } },
       tasks: { orderBy: { sortOrder: 'asc' } },
+      areas: { orderBy: { sortOrder: 'asc' } },
     },
   });
   if (!c) return null;
@@ -77,7 +78,7 @@ export async function getContract(id: string) {
     totals: t,
     lines: c.lines.map((l) => ({
       id: l.id, kind: l.kind as 'MATERIAL' | 'SERVICE', mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit, qty: l.qty, unitPrice: l.unitPrice,
-      discount: l.discount, notes: l.notes, partyKey: l.partyId, crewFee: l.crewFee, roomId: l.roomId,
+      discount: l.discount, notes: l.notes, partyKey: l.partyId, crewFee: l.crewFee, roomId: l.roomId, taskKey: l.taskId,
       optionGroup: l.optionGroup, option: (l.option === 'A' || l.option === 'B' ? l.option : null) as 'A' | 'B' | null, inactive: l.inactive,
     })),
     optionChoices: optionChoicesOf(c.optionChoices),
@@ -91,10 +92,19 @@ export async function getContract(id: string) {
       status: m.status as 'PENDING' | 'DONE' | 'PAID', taskId: m.taskId,
       doneAt: m.doneAt?.toISOString() ?? null, paidAt: m.paidAt?.toISOString() ?? null, deliveryNote: m.deliveryNote, proofFileIds: m.proofFileIds,
     })),
+    areas: c.areas.map((a) => ({
+      key: a.id, name: a.name, kind: a.kind as 'OUTDOOR' | 'INDOOR' | 'WET', floorM2: a.floorM2, wallsM2: a.wallsM2, roomId: a.roomId,
+    })),
     tasks: c.tasks.map((t) => ({
       key: t.id, name: t.name, description: t.description, durationValue: t.durationValue, durationUnit: t.durationUnit as 'DAYS' | 'HOURS',
       startDate: ds(t.startDate), dependsOn: t.dependsOn, roomId: t.roomId, customerVisible: t.customerVisible, photoFileIds: t.photoFileIds,
       projectTaskId: t.projectTaskId,
+      areaKey: t.areaId, partyKey: t.partyId, crewFee: t.crewFee,
+      material: t.recipeId
+        ? { type: 'recipe' as const, recipeId: t.recipeId, label: t.mtrlName ?? '' }
+        : t.mtrl ? { type: 'item' as const, mtrl: t.mtrl, code: t.mtrlCode ?? '', label: t.mtrlName ?? '' } : null,
+      deliverables: t.deliverables, weatherDependent: t.weatherDependent,
+      wantedFrom: ds(t.wantedFrom), wantedTo: ds(t.wantedTo),
     })),
     documents: c.documents.map((x) => ({
       id: x.id, audience: x.audience as 'CUSTOMER' | 'PARTY', partyId: x.partyId, stage: x.stage, version: x.version, revision: x.revision, model: x.model,
@@ -220,6 +230,18 @@ async function saveChildren(id: string, input: ContractInput) {
   const keep = new Set(keyToId.values());
   const removedParties = existingParties.filter((p) => !keep.has(p.id)).map((p) => p.id);
 
+  // Σειρά: χώροι → εργασίες → γραμμές. Η γραμμή κρέμεται από εργασία και η εργασία από χώρο, άρα
+  // και τα δύο πρέπει να υπάρχουν πριν γραφτούν οι γραμμές μέσα στο transaction.
+  const areaKeyToId = await saveAreas(id, input.areas);
+  const taskKeyToId = input.tasks
+    ? await savePlanTasks(id, input.tasks, areaKeyToId, keyToId)
+    : new Map((await prisma.contractTask.findMany({ where: { contractId: id }, select: { id: true } })).map((t) => [t.id, t.id]));
+  // Το συνεργείο της εργασίας καθρεφτίζεται στις γραμμές της: το PDF συνεργείου φιλτράρει γραμμές.
+  const taskParty = new Map(
+    (await prisma.contractTask.findMany({ where: { contractId: id }, select: { id: true, partyId: true } }))
+      .filter((t) => t.partyId).map((t) => [t.id, t.partyId!]),
+  );
+
   // Milestones: διατήρηση id· όσα φεύγουν σβήνουν και το task τους.
   const existingMs = await prisma.contractMilestone.findMany({ where: { contractId: id }, select: { id: true, taskId: true, partyId: true } });
   const inputMsIds = new Set(input.milestones.map((m) => m.id).filter(Boolean));
@@ -244,11 +266,16 @@ async function saveChildren(id: string, input: ContractInput) {
     await tx.contractLine.deleteMany({ where: { contractId: id } });
     if (opt.lines.length) {
       await tx.contractLine.createMany({
-        data: opt.lines.map((l, i) => ({
-          contractId: id, kind: l.kind, mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit, qty: l.qty, unitPrice: l.unitPrice,
-          discount: l.discount, notes: l.notes, partyId: l.partyKey ? keyToId.get(l.partyKey) ?? null : null,
-          crewFee: l.partyKey ? l.crewFee : null, roomId: l.roomId, optionGroup: l.optionGroup, option: l.option, inactive: l.inactive, sortOrder: i,
-        })),
+        data: opt.lines.map((l, i) => {
+          const taskId = l.taskKey ? taskKeyToId.get(l.taskKey) ?? null : null;
+          const ownParty = l.partyKey ? keyToId.get(l.partyKey) ?? null : null;
+          return {
+            contractId: id, kind: l.kind, mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit, qty: l.qty, unitPrice: l.unitPrice,
+            discount: l.discount, notes: l.notes, taskId,
+            partyId: ownParty ?? (taskId ? taskParty.get(taskId) ?? null : null),
+            crewFee: l.partyKey ? l.crewFee : null, roomId: l.roomId, optionGroup: l.optionGroup, option: l.option, inactive: l.inactive, sortOrder: i,
+          };
+        }),
       });
     }
     await tx.contract.update({ where: { id }, data: { optionChoices: opt.choices } });
@@ -257,21 +284,52 @@ async function saveChildren(id: string, input: ContractInput) {
     if (members.length) await tx.contractMember.createMany({ data: members.map((userId) => ({ contractId: id, userId })) });
     await tx.contract.update({ where: { id }, data: { updatedAt: new Date() } });
   });
-  if (input.tasks) await savePlanTasks(id, input.tasks);
+}
+
+/** Χώροι εφαρμογής: κρατούν id (σε αυτά δείχνουν οι εργασίες)· `undefined` = καμία αλλαγή. */
+async function saveAreas(id: string, areas: ContractInput['areas']): Promise<Map<string, string>> {
+  const existing = await prisma.contractArea.findMany({ where: { contractId: id }, select: { id: true } });
+  if (!areas) return new Map(existing.map((a) => [a.id, a.id]));
+  const ids = new Set(existing.map((a) => a.id));
+  const keyToId = new Map<string, string>();
+  for (const [i, a] of areas.entries()) {
+    const data = { name: a.name, kind: a.kind, floorM2: a.floorM2, wallsM2: a.wallsM2, roomId: a.roomId, sortOrder: i };
+    if (ids.has(a.key)) { await prisma.contractArea.update({ where: { id: a.key }, data }); keyToId.set(a.key, a.key); }
+    else keyToId.set(a.key, (await prisma.contractArea.create({ data: { ...data, contractId: id } })).id);
+  }
+  const keep = [...keyToId.values()];
+  await prisma.contractArea.deleteMany({ where: { contractId: id, id: { notIn: keep } } });
+  return keyToId;
 }
 
 /**
  * Χρονοδιάγραμμα: οι εργασίες κρατούν id (σε αυτά δείχνουν σημειώσεις και εργασίες έργου). Πρώτα
  * εγγραφές, μετά οι εξαρτήσεις με τα πραγματικά id (οι νέες έχουν προσωρινά keys στη φόρμα).
  */
-async function savePlanTasks(id: string, tasks: NonNullable<ContractInput['tasks']>) {
+async function savePlanTasks(
+  id: string,
+  tasks: NonNullable<ContractInput['tasks']>,
+  areaKeyToId: Map<string, string>,
+  partyKeyToId: Map<string, string>,
+): Promise<Map<string, string>> {
   const existing = await prisma.contractTask.findMany({ where: { contractId: id }, select: { id: true } });
   const ids = new Set(existing.map((t) => t.id));
   const keyToId = new Map<string, string>();
   for (const [i, t] of tasks.entries()) {
+    const m = t.material;
     const data = {
       name: t.name, description: t.description, durationValue: t.durationValue, durationUnit: t.durationUnit, startDate: d(t.startDate),
       roomId: t.roomId, customerVisible: t.customerVisible, photoFileIds: t.photoFileIds, sortOrder: i,
+      areaId: t.areaKey ? areaKeyToId.get(t.areaKey) ?? null : null,
+      partyId: t.partyKey ? partyKeyToId.get(t.partyKey) ?? null : null,
+      crewFee: t.partyKey ? t.crewFee : null,
+      mtrl: m?.type === 'item' ? m.mtrl : null,
+      mtrlCode: m?.type === 'item' ? m.code : null,
+      mtrlName: m ? m.label : null,
+      recipeId: m?.type === 'recipe' ? m.recipeId : null,
+      deliverables: t.deliverables,
+      weatherDependent: t.weatherDependent,
+      wantedFrom: d(t.wantedFrom), wantedTo: d(t.wantedTo),
     };
     if (ids.has(t.key)) { await prisma.contractTask.update({ where: { id: t.key }, data }); keyToId.set(t.key, t.key); }
     else {
@@ -286,6 +344,7 @@ async function savePlanTasks(id: string, tasks: NonNullable<ContractInput['tasks
     const deps = [...new Set(t.dependsOn.map((k) => keyToId.get(k)).filter((x): x is string => !!x && x !== keyToId.get(t.key)))];
     await prisma.contractTask.update({ where: { id: keyToId.get(t.key)! }, data: { dependsOn: deps } });
   }
+  return keyToId;
 }
 
 export async function deleteContract(id: string) {
