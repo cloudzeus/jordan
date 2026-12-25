@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { NoteView } from '@/lib/contracts/notes';
 import { cn } from '@/lib/utils';
+import { MicButton } from './pickers';
 import { addNoteAction, deleteNoteAction, linkNoteTaskAction, updateNoteAction } from '../actions';
 
 export type NoteTarget = { type: 'CONTRACT' | 'AREA' | 'ROOM' | 'MILESTONE' | 'TASK' | 'LINE'; id: string | null; label: string };
@@ -203,6 +204,8 @@ function Composer({ target, ctx }: { target: NoteTarget; ctx: Ctx }) {
         placeholder="Νέα σημείωση ή ειδική οδηγία…" className={cn('w-full resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-(length:--fs-12) outline-hidden focus-visible:ring-2 focus-visible:ring-ring', open ? 'field-sizing-content min-h-16 max-h-60' : 'h-8 resize-none')} />
       {open && <>
       <div className="flex flex-wrap items-center gap-1.5">
+        {/* Η υπαγόρευση προσθέτει σε νέα γραμμή — δεν σβήνει ό,τι έχει ήδη γραφτεί. */}
+        <MicButton onText={(t) => setBody((b) => (b ? `${b.trimEnd()}\n${t}` : t))} />
         <button type="button" aria-pressed={instruction} onClick={() => setInstruction((x) => !x)}
           className={cn('inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-(length:--fs-11) font-medium', instruction ? 'border-orange-300 bg-orange-100 text-orange-900' : 'border-border text-muted-foreground hover:text-foreground')}>
           <FiAlertTriangle className="size-3" aria-hidden />Ειδική οδηγία

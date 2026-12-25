@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { EVENT_LABEL, RECIPIENT_STATUS, RFP_STATUS_LABEL } from '@/lib/rfp/core';
+import { MicButton } from '../editor/pickers';
 import type { ContractRfpView } from '@/lib/rfp/service';
 import { awardRfpAction, createRfpAction, renewRfpLinkAction, rfpEventsAction, setRfpStatusAction } from '../actions';
 import type { ActionResult } from '@/lib/action-result';
@@ -252,7 +253,10 @@ function NewRfpDialog({ open, onOpenChange, contractId, title, summary, works, o
             <Input id="rfp-title" value={t} onChange={(e) => setT(e.target.value)} maxLength={200} />
           </div>
           <div>
-            <Label htmlFor="rfp-scope" className="mb-1 block text-(length:--fs-12)">Τι ζητάμε (εμφανίζεται στο PDF, στο email και στη σελίδα)</Label>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="rfp-scope" className="block text-(length:--fs-12)">Τι ζητάμε (εμφανίζεται στο PDF, στο email και στη σελίδα)</Label>
+              <MicButton onText={(x) => setScope((v) => (v ? `${v.trimEnd()}\n${x}` : x))} />
+            </div>
             <textarea id="rfp-scope" value={scope} onChange={(e) => setScope(e.target.value)} rows={5} maxLength={10000} className="w-full rounded-md border border-input bg-background px-3 py-2 text-(length:--fs-13) outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50" />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">

@@ -1040,12 +1040,15 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className={lbl} htmlFor="c-ctext">Κείμενο για τον πελάτη</Label>
+                <span className="flex items-center gap-1.5">
+                {!ro && <MicButton onText={(txt) => up((p) => ({ customerText: p.customerText ? `${p.customerText.trimEnd()}\n${txt}` : txt }))} />}
                 {!ro && (
                   <Button type="button" size="sm" variant={s.customerText ? 'ghost' : 'secondary'} onClick={() => void writeCustomerText()} disabled={writing} className="gap-1.5">
                     {writing ? <FiLoader className="size-3.5 animate-spin" aria-hidden /> : <FiZap className="size-3.5" aria-hidden />}
                     {writing ? 'Γράφεται…' : s.customerText ? 'Ξανά με AI' : 'Σύνταξη με AI'}
                   </Button>
                 )}
+                </span>
               </div>
               <textarea id="c-ctext" value={s.customerText ?? ''} onChange={(e) => up({ customerText: e.target.value || null })} disabled={ro}
                 placeholder="Πατήστε «Σύνταξη με AI»: ένα φιλικό κείμενο χωρίς τεχνικούς όρους — τι θα γίνει σε κάθε χώρο, με ποια υλικά και πώς θα προχωρήσουμε."
@@ -1146,6 +1149,11 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
                         <Input type="tel" value={p.phone ?? ''} onChange={(e) => setParty(p.key, { phone: e.target.value || null })} placeholder="Τηλέφωνο" className={field} disabled={ro} aria-label={`Τηλέφωνο ${p.name}`} />
                         <textarea value={p.scope ?? ''} onChange={(e) => setParty(p.key, { scope: e.target.value || null })} rows={2} disabled={ro} placeholder="Τι αναλαμβάνει (πέρα από τις γραμμές)…" aria-label={`Αντικείμενο ${p.name}`}
                           className="col-span-2 resize-y rounded-md border border-input bg-transparent px-3 py-2 text-(length:--fs-12) outline-hidden focus-visible:ring-2 focus-visible:ring-ring" />
+                        {!ro && (
+                          <span className="col-span-2">
+                            <MicButton onText={(txt) => setParty(p.key, { scope: p.scope ? `${p.scope.trimEnd()}\n${txt}` : txt })} />
+                          </span>
+                        )}
                       </div>
                       <p className="mt-2 text-(length:--fs-12) text-muted-foreground">{assigned} γραμμές · αμοιβή <span className="font-semibold text-foreground tabular-nums">{eur(fee)}</span></p>
                     </div>
@@ -1183,7 +1191,10 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className={lbl} htmlFor="c-terms"><FiFileText className="mr-1.5 inline size-3.5 text-muted-foreground" aria-hidden />Ειδικοί όροι</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className={lbl} htmlFor="c-terms"><FiFileText className="mr-1.5 inline size-3.5 text-muted-foreground" aria-hidden />Ειδικοί όροι</Label>
+                {!ro && <MicButton onText={(txt) => up((p) => ({ terms: p.terms ? `${p.terms.trimEnd()}\n${txt}` : txt }))} />}
+              </div>
               <textarea id="c-terms" value={s.terms ?? ''} onChange={(e) => up({ terms: e.target.value || null })} rows={3} disabled={ro}
                 placeholder="π.χ. Η μεταφορά υλικών μέχρι τον 2ο όροφο γίνεται από εμάς. Εγγύηση τοποθέτησης 2 έτη."
                 className={textarea} aria-describedby="c-terms-hint" />

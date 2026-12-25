@@ -238,7 +238,10 @@ export function WorkPanel({
           />
         </div>
         <div className="col-span-12 lg:col-span-5">
-          <Label className={lbl}>Παραδοτέα</Label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label className={lbl}>Παραδοτέα</Label>
+            {!readOnly && <MicButton onText={(t) => addDeliverable(t)} />}
+          </div>
           {work.deliverables.length > 0 && (
             <ul className="mb-1 flex flex-wrap gap-1">
               {work.deliverables.map((d) => (
