@@ -15,7 +15,7 @@ export type {
 export { parseCodeShape, nextCode, isCodeTaken } from '@/lib/next-code';
 
 /** Οι τρεις τύποι συναλλασσομένου, χωρίς εξάρτηση από το `server-only` lib/softone. */
-export type TraderCodeKind = 'supplier' | 'creditor' | 'debtor';
+export type TraderCodeKind = 'supplier' | 'creditor' | 'debtor' | 'customer';
 
 /**
  * Ο επόμενος ελεύθερος κωδικός για έναν τύπο συναλλασσομένου.

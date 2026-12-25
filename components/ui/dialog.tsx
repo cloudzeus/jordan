@@ -47,13 +47,31 @@ function DialogOverlay({
   )
 }
 
+/**
+ * Πλάτος παραθύρου σε rem, ώστε να ακολουθεί τη ρίζα: η διαχείριση τρέχει στο 89.29% (σώμα 12.5px),
+ * άρα κάθε παράθυρο μικραίνει αναλογικά μαζί με τα γράμματα αντί να μένει κολλημένο σε px.
+ * Η προεπιλογή `md` είναι ό,τι ίσχυε πάντα, οπότε κανένα υπάρχον παράθυρο δεν αλλάζει· ένα
+ * `className` με δικό του `max-w-` εξακολουθεί να υπερισχύει (μπαίνει μετά στο `cn`).
+ */
+const DIALOG_WIDTH = {
+  sm: "sm:max-w-sm",     // 24rem
+  md: "sm:max-w-md",     // 28rem — προεπιλογή
+  lg: "sm:max-w-xl",     // 36rem
+  xl: "sm:max-w-3xl",    // 48rem — φόρμες με δύο στήλες
+  "2xl": "sm:max-w-5xl", // 64rem — πίνακες και προεπισκοπήσεις
+} as const
+
+export type DialogSize = keyof typeof DIALOG_WIDTH
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  size = "md",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  size?: DialogSize
 }) {
   // Χωρίς δικό του padding από τον καλούντα + DialogBody μέσα → αυτόματη διάταξη «άκρη-άκρη»:
   // το σώμα κυλά, κεφαλίδα/υποσέλιδο σταθερά. Πριν: p-6 του παραθύρου ΣΥΝ px-5 του σώματος
@@ -69,6 +87,7 @@ function DialogContent({
           // Safari). Κεφαλίδα/υποσέλιδο δεν συρρικνώνονται· ένα σώμα με overflow (DialogBody ή
           // div με overflow-auto) παίρνει τον χώρο που μένει και κυλά μόνο αυτό.
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-1rem)] w-full max-w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-sm text-foreground border border-border shadow-pop duration-100 outline-none sm:max-h-[calc(100dvh-2rem)] sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          DIALOG_WIDTH[size],
           "[&>[data-slot=dialog-footer]]:shrink-0 [&>[data-slot=dialog-header]]:shrink-0",
           // Κάθε εσωτερική περιοχή κύλισης γίνεται containing block (βλ. DialogBody): κρυφά
           // absolute inputs δεν ξεχειλίζουν στο παράθυρο → καμία διπλή μπάρα.

@@ -1832,20 +1832,25 @@ export async function softoneNextTraderCode(
 }
 
 /**
- * Συναλλασσόμενος που εκδίδει παραστατικό προς εμάς: προμηθευτής (12), πιστωτής (16) ή
- * χρεώστης (15). Ένα object μητρώου ανά τύπο, όλα πάνω στον ΙΔΙΟ πίνακα TRDR.
+ * Τύπος καρτέλας συναλλασσομένου: προμηθευτής (12), πιστωτής (16), χρεώστης (15) ή πελάτης (13).
+ * Ένα object μητρώου ανά τύπο, όλα πάνω στον ΙΔΙΟ πίνακα TRDR. Οι τρεις πρώτοι εκδίδουν
+ * παραστατικό προς εμάς· ο πελάτης όχι — δημιουργείται μόνο από το μητρώο συναλλασσομένων.
  */
 export type TraderKind = TraderKindName;
-/** Ίδια πεδία για SUPPLIER, CREDITOR και DEBTOR — το SODTYPE το θέτει το ίδιο το object. */
+/** Ίδια πεδία για SUPPLIER, CREDITOR, DEBTOR και CUSTOMER — το SODTYPE το θέτει το ίδιο το object. */
 export type CreateTraderInput = CreateSupplierInput;
 
-export type TraderObject = 'SUPPLIER' | 'CREDITOR' | 'DEBTOR';
+export type TraderObject = 'SUPPLIER' | 'CREDITOR' | 'DEBTOR' | 'CUSTOMER';
 const TRADER_OBJECT: Record<TraderKind, TraderObject> = {
-  supplier: 'SUPPLIER', creditor: 'CREDITOR', debtor: 'DEBTOR',
+  supplier: 'SUPPLIER', creditor: 'CREDITOR', debtor: 'DEBTOR', customer: 'CUSTOMER',
 };
-/** Ο πίνακας «επιπλέον στοιχείων» κάθε object (βάση: TRDEXTRA) — εκεί ζουν οι ΚΑΔ. */
+/**
+ * Ο πίνακας «επιπλέον στοιχείων» κάθε object (βάση: TRDEXTRA) — εκεί ζουν οι ΚΑΔ.
+ * Επαληθευμένο με `getObjectTables` στην εγκατάσταση: CUSTOMER → TRDR «Πελάτες»,
+ * CUSEXTRA → TRDEXTRA «Extra στοιχεία πελατών», ακριβώς παράλληλα με το SUPPLIER.
+ */
 const TRADER_EXTRA_TABLE: Record<TraderKind, string> = {
-  supplier: 'SUPEXTRA', creditor: 'CREEXTRA', debtor: 'DEBEXTRA',
+  supplier: 'SUPEXTRA', creditor: 'CREEXTRA', debtor: 'DEBEXTRA', customer: 'CUSEXTRA',
 };
 /**
  * SODTYPE που δίνει το κάθε object (για έλεγχο μετά την εγγραφή).
@@ -1900,6 +1905,7 @@ function traderRow(input: CreateTraderInput, countries: SoftoneCountry[] = []): 
 export function buildTraderPayload(kind: 'supplier', input: CreateTraderInput, countries?: SoftoneCountry[]): { OBJECT: 'SUPPLIER'; KEY: ''; DATA: { SUPPLIER: Record<string, unknown>[]; SUPEXTRA?: Record<string, unknown>[] } };
 export function buildTraderPayload(kind: 'creditor', input: CreateTraderInput, countries?: SoftoneCountry[]): { OBJECT: 'CREDITOR'; KEY: ''; DATA: { CREDITOR: Record<string, unknown>[]; CREEXTRA?: Record<string, unknown>[] } };
 export function buildTraderPayload(kind: 'debtor', input: CreateTraderInput, countries?: SoftoneCountry[]): { OBJECT: 'DEBTOR'; KEY: ''; DATA: { DEBTOR: Record<string, unknown>[]; DEBEXTRA?: Record<string, unknown>[] } };
+export function buildTraderPayload(kind: 'customer', input: CreateTraderInput, countries?: SoftoneCountry[]): { OBJECT: 'CUSTOMER'; KEY: ''; DATA: { CUSTOMER: Record<string, unknown>[]; CUSEXTRA?: Record<string, unknown>[] } };
 export function buildTraderPayload(kind: TraderKind, input: CreateTraderInput, countries?: SoftoneCountry[]): { OBJECT: TraderObject; KEY: ''; DATA: Record<string, Record<string, unknown>[]> };
 export function buildTraderPayload(kind: TraderKind, input: CreateTraderInput, countries: SoftoneCountry[] = []) {
   const object = TRADER_OBJECT[kind];

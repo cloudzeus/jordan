@@ -290,8 +290,10 @@ describe('επόμενος ελεύθερος κωδικός', () => {
     expect(s1read.softoneNextTraderCode.mock.calls[0][1]).toMatchObject({ mask: '53-00001' });
   });
 
+  // Ο «πελάτης» ΕΙΝΑΙ πλέον έγκυρος τύπος (το μητρώο δημιουργεί και πελάτες), οπότε ο έλεγχος
+  // του άγνωστου τύπου γίνεται με τον χρηματικό λογαριασμό (SODTYPE 14) που δεν δημιουργείται.
   it('άγνωστος τύπος → 400 χωρίς να ρωτηθεί το SoftOne', async () => {
-    const res = await nextCode(new Request('http://localhost/api?kind=customer'));
+    const res = await nextCode(new Request('http://localhost/api?kind=cash'));
     expect(res.status).toBe(400);
     expect(s1read.softoneNextTraderCode).not.toHaveBeenCalled();
   });

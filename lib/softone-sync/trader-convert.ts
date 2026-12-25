@@ -20,7 +20,7 @@ import { createTraderInSoftone, findExistingTrader, type CreateTraderResult } fr
 import { CONVERSION_BY_SODTYPE, conversionErrors, conversionInput, type ConversionExtra, type ConvertKind } from '@/lib/trader-convert';
 
 /** Ο επόμενος ελεύθερος κωδικός του τύπου — ίδια λογική με την ουρά «Νέοι συναλλασσόμενοι». */
-export async function proposeTraderCode(kind: ConvertKind | 'debtor') {
+export async function proposeTraderCode(kind: ConvertKind | 'debtor' | 'customer') {
   const [mask, mirror, rules] = await Promise.all([
     getSetting<string>(traderCodeMaskKey(kind), '').catch(() => ''),
     prisma.softoneTrader

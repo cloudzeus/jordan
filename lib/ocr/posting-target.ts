@@ -136,9 +136,20 @@ export const SODTYPE_LABEL_FOR_OBJECT: Record<PostObject, string> = {
  * ΠΟΙΟΝ τύπο καρτέλας ζητά το παραστατικό ΠΡΙΝ ανοίξει οτιδήποτε. Η συνέπεια των δύο χαρτών
  * (`TRADER_KIND_SODTYPE` εκεί, `SODTYPE_FOR_OBJECT` εδώ) κλειδώνεται με τεστ.
  */
-export type TraderKindName = 'supplier' | 'creditor' | 'debtor';
+// Ο «πελάτης» (13) ΔΕΝ εκδίδει παραστατικό προς εμάς, άρα δεν είναι ποτέ τιμή του
+// `TRADER_KIND_FOR_OBJECT` — μπαίνει εδώ μόνο επειδή το μητρώο συναλλασσομένων δημιουργεί και
+// πελάτες (κουμπί «Νέος συναλλασσόμενος»). Η ροή του OCR κρατά τη δική της στενότερη λίστα
+// (`TRADER_KINDS` στο `lib/ocr/trader-kind-actions.ts`), ώστε να μην εμφανιστεί εκεί.
+export type TraderKindName = 'supplier' | 'creditor' | 'debtor' | 'customer';
 
-export const TRADER_KIND_FOR_OBJECT: Record<PostObject, TraderKindName> = {
+/**
+ * Ο τύπος ενός συναλλασσομένου που **εκδίδει παραστατικό προς εμάς** — ό,τι χειρίζεται η ροή του
+ * OCR. Ο πελάτης δεν εκδίδει προς εμάς, γι' αυτό μένει απ' έξω: έτσι ο μεταγλωττιστής εμποδίζει
+ * να φτάσει ένας «πελάτης» σε ουρά εκδοτών ή σε κεφαλίδα παραστατικού.
+ */
+export type IssuerTraderKind = Exclude<TraderKindName, 'customer'>;
+
+export const TRADER_KIND_FOR_OBJECT: Record<PostObject, IssuerTraderKind> = {
   PURDOC: 'supplier',
   LINSUPDOC: 'supplier',
   LINCREDOC: 'creditor',
@@ -151,6 +162,7 @@ export const SODTYPE_FOR_TRADER_KIND: Record<TraderKindName, number> = {
   supplier: 12,
   creditor: 16,
   debtor: 15,
+  customer: 13,
 };
 
 /** Ονομαστική («ο πιστωτής»), αιτιατική («τον πιστωτή») και κεφαλαίο chip («ΠΙΣΤΩΤΗΣ»). */
@@ -158,6 +170,7 @@ export const TRADER_KIND_TEXT: Record<TraderKindName, { nom: string; acc: string
   supplier: { nom: 'προμηθευτής', acc: 'προμηθευτή', chip: 'ΠΡΟΜΗΘΕΥΤΗΣ' },
   creditor: { nom: 'πιστωτής', acc: 'πιστωτή', chip: 'ΠΙΣΤΩΤΗΣ' },
   debtor: { nom: 'χρεώστης', acc: 'χρεώστη', chip: 'ΧΡΕΩΣΤΗΣ' },
+  customer: { nom: 'πελάτης', acc: 'πελάτη', chip: 'ΠΕΛΑΤΗΣ' },
 };
 
 export const isPostObject = (v: unknown): v is PostObject =>

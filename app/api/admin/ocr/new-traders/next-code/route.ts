@@ -6,7 +6,7 @@ import { proposeTraderCode } from '@/lib/softone-sync/trader-convert';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const Query = z.enum(['supplier', 'creditor', 'debtor']);
+const Query = z.enum(['supplier', 'creditor', 'debtor', 'customer']);
 
 /**
  * GET ?kind=creditor — ο **επόμενος ελεύθερος** κωδικός για τον τύπο.

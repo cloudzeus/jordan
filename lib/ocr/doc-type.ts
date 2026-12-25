@@ -5,7 +5,7 @@ import {
   type ClassifyResult, type SeriesCandidate,
 } from './doc-type-classify';
 import { callTextLLM, callTextViaVision, resolveCfg } from './extract';
-import { SERIES_SIDE_LABEL, seriesTraderKind } from './posting-target';
+import { SERIES_SIDE_LABEL, seriesTraderKind, type IssuerTraderKind } from './posting-target';
 import { alignTraderToTarget } from './softone-match';
 import { SODTYPE_LABEL, TRADER_KIND_SODTYPE, type TraderKind } from '@/lib/softone';
 
@@ -43,11 +43,12 @@ export async function loadEnabledSeries(): Promise<SeriesCandidate[]> {
  * ουρών — όχι τρίτο αντίγραφο των ελληνικών λεκτικών. Η ετικέτα γράφεται στο έγγραφο από εκείνα,
  * οπότε μια αλλαγή λέξης εκεί θα έκανε αυτή τη συνάρτηση να επιστρέφει σιωπηλά `null`.
  */
-const ISSUER_KIND_BY_LABEL: Record<string, TraderKind> = Object.fromEntries(
+const ISSUER_KIND_BY_LABEL: Record<string, IssuerTraderKind> = Object.fromEntries(
   (Object.keys(TRADER_KIND_SODTYPE) as TraderKind[])
+    .filter((k): k is IssuerTraderKind => k !== 'customer')
     .map((kind) => [SODTYPE_LABEL[TRADER_KIND_SODTYPE[kind]], kind]),
 );
-const issuerKindOf = (softoneKind: string | null): TraderKind | null =>
+const issuerKindOf = (softoneKind: string | null): IssuerTraderKind | null =>
   (softoneKind ? ISSUER_KIND_BY_LABEL[softoneKind] : null) ?? null;
 
 /**

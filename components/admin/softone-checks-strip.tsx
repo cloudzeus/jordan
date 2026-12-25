@@ -22,11 +22,11 @@ import { VatMapFix } from '@/components/admin/vat-map-fix';
 import { emitDocLinesChanged, emitFocusLine, focusLineHref, useDocLinesChanged } from '@/components/admin/doc-lines-events';
 import { useRouter } from 'next/navigation';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { POST_OBJECT_SHORT, type PostObject, type TraderKindName } from '@/lib/ocr/posting-target';
+import { POST_OBJECT_SHORT, type IssuerTraderKind, type PostObject } from '@/lib/ocr/posting-target';
 import type { MatchKind } from '@/lib/ocr/line-match';
 
 type RequiredTrader = {
-  kind: TraderKindName; sodtype: number; label: string; labelAcc: string; chip: string; object: string;
+  kind: IssuerTraderKind; sodtype: number; label: string; labelAcc: string; chip: string; object: string;
 };
 
 type Checks = {

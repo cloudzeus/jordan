@@ -3,11 +3,13 @@
 import * as React from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { type ColumnDef } from '@tanstack/react-table';
-import { FiRefreshCw, FiGlobe, FiUsers, FiFileText, FiMoreVertical, FiEdit3, FiShield, FiEye, FiFolder, FiFilePlus, FiRepeat, FiMessageSquare, FiClock, FiMap } from 'react-icons/fi';
+import { FiRefreshCw, FiGlobe, FiUsers, FiFileText, FiMoreVertical, FiEdit3, FiShield, FiEye, FiFolder, FiFilePlus, FiRepeat, FiMessageSquare, FiClock, FiMap, FiUserPlus } from 'react-icons/fi';
 import dynamic from 'next/dynamic';
 import { CustomerOfferWizard } from '@/components/admin/floorplan/customer-offer-wizard';
 
 const FloorPlanDialog = dynamic(() => import('@/components/admin/floorplan/floor-plan-dialog').then((m) => m.FloorPlanDialog), { ssr: false });
+// Βαρύς διάλογος (ΑΑΔΕ, ΚΑΔ, VIES, εμπορικές κατηγορίες) — φορτώνεται μόνο όταν ανοίξει.
+const CreateTraderDialog = dynamic(() => import('@/components/admin/create-trader-dialog').then((m) => m.CreateTraderDialog), { ssr: false });
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -16,6 +18,7 @@ import { TraderConvertDialog } from '@/components/admin/trader-convert-dialog';
 import { MessageDialog } from '@/components/admin/message-dialog';
 import { CONVERSION_BY_SODTYPE } from '@/lib/trader-convert';
 import { isValidAfm } from '@/lib/ocr/validate';
+import { SODTYPE_FOR_TRADER_KIND, type TraderKindName } from '@/lib/ocr/posting-target';
 import { TraderExpandPanel, openTraderTab } from '@/components/admin/trader-expand-panel';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -64,6 +67,15 @@ const foreignAfm = (afm: string | null) => !!afm && /^[A-Z]{2,3}\d/i.test(afm.re
 /** Τύποι που τροποποιούνται (προμηθευτές, πελάτες, χρεώστες, πιστωτές). */
 const EDITABLE = new Set([12, 13, 15, 16]);
 
+/**
+ * SODTYPE → τύπος νέας καρτέλας. Ο «χρηματικός λογαριασμός» (14) λείπει επίτηδες: δεν είναι
+ * καρτέλα με ΑΦΜ και δεν δημιουργείται από εδώ. Χωρίς επιλεγμένη καρτέλα ο προεπιλεγμένος
+ * τύπος είναι ο πελάτης — ο πολυπληθέστερος του μητρώου.
+ */
+const KIND_BY_SODTYPE = new Map<number, TraderKindName>(
+  (Object.keys(SODTYPE_FOR_TRADER_KIND) as TraderKindName[]).map((k) => [SODTYPE_FOR_TRADER_KIND[k], k]),
+);
+
 export function TradersView({
   rows,
   canManage,
@@ -92,6 +104,8 @@ export function TradersView({
   /** Καρτέλα για «Μετατροπή σε προμηθευτή/πιστωτή» (νέα καρτέλα του άλλου τύπου). */
   const [converting, setConverting] = React.useState<number | null>(null);
   const [messaging, setMessaging] = React.useState<{ trdr: number; label: string } | null>(null);
+  /** Ανοιχτός διάλογος «Νέος συναλλασσόμενος» — η τιμή είναι ο επιλεγμένος τύπος. */
+  const [creating, setCreating] = React.useState<TraderKindName | null>(null);
 
   const counts = React.useMemo(() => {
     const m = new Map<number, number>();
@@ -312,10 +326,18 @@ export function TradersView({
   }, [activeType, canManage, canOffer]);
 
   const toolbar = canManage ? (
-    <Button variant="secondary" size="sm" onClick={sync} disabled={busy}>
-      <FiRefreshCw className={cn('mr-1.5 h-3.5 w-3.5', busy && 'animate-spin')} />
-      {busy ? 'Συγχρονισμός…' : 'Συγχρονισμός από SoftOne'}
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        size="sm"
+        onClick={() => setCreating((activeType != null ? KIND_BY_SODTYPE.get(activeType) : null) ?? 'customer')}
+      >
+        <FiUserPlus className="mr-1.5 h-3.5 w-3.5" /> Νέος συναλλασσόμενος
+      </Button>
+      <Button variant="secondary" size="sm" onClick={sync} disabled={busy}>
+        <FiRefreshCw className={cn('mr-1.5 h-3.5 w-3.5', busy && 'animate-spin')} />
+        {busy ? 'Συγχρονισμός…' : 'Συγχρονισμός από SoftOne'}
+      </Button>
+    </div>
   ) : undefined;
 
   return (
@@ -379,6 +401,13 @@ export function TradersView({
       )}
       {messaging && (
         <MessageDialog open onOpenChange={(o) => { if (!o) setMessaging(null); }} trdr={messaging.trdr} label={messaging.label} />
+      )}
+      {creating && (
+        <CreateTraderDialog
+          open afm="" kind={creating} onKindChange={setCreating}
+          onOpenChange={(o) => { if (!o) setCreating(null); }}
+          onCreated={() => router.refresh()}
+        />
       )}
     </div>
   );

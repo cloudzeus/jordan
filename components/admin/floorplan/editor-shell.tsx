@@ -154,7 +154,7 @@ export function EditorShell(props: EditorShellProps) {
                       className="relative inline-flex size-9 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-300 [&_svg]:size-4"
                       style={activeTool === t.key ? { background: '#7C3AED', color: '#fff' } : { color: '#CBD5E1' }}>
                       {t.icon}
-                      <span className="pointer-events-none absolute bottom-0.5 right-0.5 text-[9px] font-semibold" style={{ color: activeTool === t.key ? 'rgba(255,255,255,.75)' : '#64748B' }}>{t.kbd}</span>
+                      <span className="pointer-events-none absolute bottom-0.5 right-0.5 text-(length:--fs-9) font-semibold" style={{ color: activeTool === t.key ? 'rgba(255,255,255,.75)' : '#64748B' }}>{t.kbd}</span>
                     </button>
                   ))}
                 </React.Fragment>
@@ -191,7 +191,7 @@ export function EditorShell(props: EditorShellProps) {
           {props.rightExtra && <div className="border-b border-white/10 p-3">{props.rightExtra}</div>}
           {wallTypes.length > 0 && (
             <div className="border-b border-white/10 p-3">
-              <h3 className="mb-2 flex items-center justify-between text-(length:--fs-11) font-semibold uppercase tracking-wider text-slate-500">Τύποι τοίχου <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-1.5 text-[10px] text-cyan-300">1–9</span></h3>
+              <h3 className="mb-2 flex items-center justify-between text-(length:--fs-11) font-semibold uppercase tracking-wider text-slate-500">Τύποι τοίχου <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-1.5 text-(length:--fs-10) text-cyan-300">1–9</span></h3>
               <div className="flex flex-col gap-[3px]">
                 {wallTypes.map((w) => (
                   <button key={w.id} type="button" onClick={() => props.onWallType?.(w.id)} aria-pressed={props.activeWallTypeId === w.id}
@@ -200,14 +200,14 @@ export function EditorShell(props: EditorShellProps) {
                     <span className="size-3 shrink-0 rounded-sm border border-black/25" style={{ background: w.color }} aria-hidden />
                     <span className="flex-1 truncate text-(length:--fs-12) text-slate-200">{w.name}</span>
                     <span className="text-(length:--fs-11) tabular-nums text-slate-400">{nf(w.thicknessM)}</span>
-                    {w.hotkey && <span className="grid size-4 place-items-center rounded bg-slate-700 text-[10px] font-semibold text-slate-300">{w.hotkey}</span>}
+                    {w.hotkey && <span className="grid size-4 place-items-center rounded bg-slate-700 text-(length:--fs-10) font-semibold text-slate-300">{w.hotkey}</span>}
                   </button>
                 ))}
               </div>
               <div className="mt-2 flex flex-wrap gap-1">
                 {wallTypes.filter((w) => w.hotkey).map((w) => (
                   <button key={`chip-${w.id}`} type="button" onClick={() => props.onWallType?.(w.id)} title={`${w.name} — ${w.hotkey}`}
-                    className="inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors hover:bg-white/5"
+                    className="inline-flex h-6 items-center gap-1 rounded border px-1.5 text-(length:--fs-10) transition-colors hover:bg-white/5"
                     style={props.activeWallTypeId === w.id ? { borderColor: w.color, background: `${w.color}22`, color: '#fff' } : { borderColor: 'rgba(255,255,255,.08)', color: '#94A3B8' }}>
                     <span className="size-2 rounded-sm" style={{ background: w.color }} />
                     {w.hotkey}

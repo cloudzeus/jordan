@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
-import { TRADER_KIND_TEXT, type TraderKindName } from '@/lib/ocr/posting-target';
+import { SODTYPE_FOR_TRADER_KIND as TRADER_KIND_SODTYPE, TRADER_KIND_TEXT, type TraderKindName } from '@/lib/ocr/posting-target';
 import type { TaxOfficeMapping } from '@/lib/tax-office';
 import { cn } from '@/lib/utils';
 import { Field as KitField, FormSection, FormSelect, RowHint, fieldCls } from '@/components/admin/form-kit';
@@ -40,6 +40,10 @@ const COUNTRY_OPTIONS = [...new Set([...VAT_COUNTRY_CODES, ...Object.keys(EXTRA_
 /** Τηλέφωνα / fax / email / ιστοσελίδα όπως τα γράφει το παραστατικό — γράφονται στην καρτέλα. */
 export interface TraderContacts { phone?: string | null; phone2?: string | null; fax?: string | null; email?: string | null; webpage?: string | null }
 
+/** Έδρα και επικοινωνία της καρτέλας — ό,τι γράφεται στα πεδία ADDRESS/DISTRICT/ZIP/CITY/PHONE01… */
+type TraderInfo = { address: string; district: string; zip: string; city: string; phone: string; phone2: string; fax: string; email: string; webpage: string };
+const emptyInfo = (): TraderInfo => ({ address: '', district: '', zip: '', city: '', phone: '', phone2: '', fax: '', email: '', webpage: '' });
+
 /** Σύγκριση λιστών εξαρτήσεων όπως τα deps των hooks (`Object.is` ανά θέση). */
 const depsChanged = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
@@ -56,6 +60,12 @@ function initialLookupAfm(initAfm: string, countryHint: string | null | undefine
 }
 
 type CodeSuggestion = { code: string | null; source: 'pattern' | 'mask' | 'none'; taken: number; stale: boolean };
+
+/**
+ * Οι τύποι που προσφέρει το μητρώο, με τη σειρά που τους χρειάζεται ο χρήστης. Ο «χρηματικός
+ * λογαριασμός» (SODTYPE 14) λείπει επίτηδες: δεν είναι καρτέλα με ΑΦΜ και δεν αντλείται από ΑΑΔΕ.
+ */
+const PICKABLE_KINDS: readonly TraderKindName[] = ['customer', 'supplier', 'creditor', 'debtor'];
 
 /**
  * Δημιουργία **καρτέλας συναλλασσομένου του τύπου που ζητά το παραστατικό** — επί τόπου, από τη
@@ -75,13 +85,19 @@ type CodeSuggestion = { code: string | null; source: 'pattern' | 'mask' | 'none'
  * ⚠️ Το `setData` φεύγει **μόνο** όταν ο χρήστης ξετσεκάρει τη «Δοκιμή» και πατήσει «Δημιουργία».
  */
 export function CreateTraderDialog({
-  open, onOpenChange, afm, kind, fallbackName, reason, onCreated, countryHint, contacts,
+  open, onOpenChange, afm, kind, onKindChange, fallbackName, reason, onCreated, countryHint, contacts,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   afm: string;
-  /** Ο τύπος που **επιβάλλει** η σειρά του παραστατικού. */
+  /** Ο τύπος που **επιβάλλει** η σειρά του παραστατικού — ή, από το μητρώο, ο επιλεγμένος. */
   kind: TraderKindName;
+  /**
+   * Δίνεται ΜΟΝΟ από το μητρώο συναλλασσομένων, όπου ο τύπος είναι επιλογή του χρήστη (SODTYPE).
+   * Από τη σελίδα παραστατικού λείπει, και τότε ο τύπος μένει κλειδωμένος όπως πριν: εκεί τον
+   * ορίζει η σειρά, και μια επιλογή θα ήταν λάθος εγγραφή στο ERP.
+   */
+  onKindChange?: (k: TraderKindName) => void;
   fallbackName?: string | null;
   /** Η χώρα του εκδότη όπως τη γράφει το παραστατικό (διεύθυνση/«Χώρα») — προσυμπληρώνεται. */
   countryHint?: string | null;
@@ -111,6 +127,14 @@ export function CreateTraderDialog({
   const [classSel, setClassSel] = React.useState<ClassPath>([]);
   const [classTouched, setClassTouched] = React.useState(false);
 
+  /**
+   * Έδρα και επικοινωνία, ΕΠΕΞΕΡΓΑΣΙΜΑ. Πριν ήταν μόνο για ανάγνωση: η διεύθυνση ερχόταν από την
+   * ΑΑΔΕ και τα τηλέφωνα από το παραστατικό, οπότε μια καρτέλα που ανοίγει από το μητρώο (χωρίς
+   * παραστατικό, συχνά και χωρίς ΑΦΜ) δεν μπορούσε να πάρει ΚΑΝΕΝΑ στοιχείο επικοινωνίας.
+   */
+  const [info, setInfo] = React.useState<TraderInfo>(emptyInfo);
+  const field = (k: keyof TraderInfo) => (e: React.ChangeEvent<HTMLInputElement>) => setInfo((p) => ({ ...p, [k]: e.target.value }));
+
   const [countryPick, setCountryPick] = React.useState('');
   // Το ΑΦΜ ΜΕ το πρόθεμα χώρας (π.χ. «ATU12345678»). Πριν κρατούσαμε μόνο τα ψηφία: ένα ξένο ΑΦΜ
   // έχανε το πρόθεμά του, γινόταν «ελληνικό», έπεφτε στον έλεγχο της ΑΑΔΕ και ο διάλογος κολλούσε.
@@ -124,7 +148,7 @@ export function CreateTraderDialog({
   const isGreek = !isForeign && /^\d{9}$/.test(cleanAfm);
 
   // Αυτόματη πρόταση από τον κύριο ΚΑΔ της ΑΑΔΕ (ίδιοι κανόνες με την κατηγοριοποίηση — lib/trader-classes.ts).
-  const classProposal = React.useMemo<ClassProposal | null>(() => {
+  const classProposal = ((): ClassProposal | null => {
     if (!classSodtype || classRows.length === 0) return null;
     const primary = data?.activities?.find((a) => a.kind === '1') ?? null;
     const r = classifyTrader({
@@ -135,10 +159,10 @@ export function CreateTraderDialog({
     const leaf = r.leaf ? classRows.find((x) => x.key === r.leaf) : undefined;
     if (!leaf && !data) return null;
     return { leafId: leaf?.id ?? null, basis: r.basis, rule: r.rule, needsReview: r.review, primaryKad: primary?.code ?? null, primaryKadDescr: primary?.descr ?? null, specialty: r.specialty ?? null };
-  }, [classSodtype, classRows, data, isForeign, isGreek]);
+  })();
   // Μέχρι να την αγγίξει ο χρήστης, η επιλογή ακολουθεί την πρόταση (προεπιλεγμένη, αλλάζει ελεύθερα).
   // «Adjust state while rendering» (αρχικό `[]` ⇒ τρέχει και στο πρώτο render, όπως ένα effect).
-  const classDeps = [classProposal, classRows, classTouched];
+  const classDeps = [classProposal?.leafId ?? null, classRows, classTouched];
   const [prevClassDeps, setPrevClassDeps] = React.useState<readonly unknown[]>([]);
   if (depsChanged(prevClassDeps, classDeps)) {
     setPrevClassDeps(classDeps);
@@ -182,6 +206,7 @@ export function CreateTraderDialog({
       setName(fallbackName || '');
       // Η «Δοκιμή» ξεκινά ΑΝΟΙΧΤΗ μέχρι να μάθουμε τον διακόπτη — ποτέ δεν υποθέτουμε «στείλ' το».
       setCode(''); setData(null); setError(null); setDryPayload(null); setDryRun(true);
+      setInfo({ ...emptyInfo(), phone: contacts?.phone ?? '', phone2: contacts?.phone2 ?? '', fax: contacts?.fax ?? '', email: contacts?.email ?? '', webpage: contacts?.webpage ?? '' });
       setCodeError(null); setCodeOffer(null); setSuggestion(null);
       if (initialLookupAfm(initAfm, countryHint) != null) setLoading(true);
     }
@@ -193,6 +218,15 @@ export function CreateTraderDialog({
     const greek = initialLookupAfm(initAfm, countryHint);
     if (greek != null) void fetchLookup(greek);
   }, [open, afm, fallbackName, countryHint, fetchLookup]);
+
+  // Η ΑΑΔΕ συμπληρώνει ΜΟΝΟ ό,τι είναι ακόμη κενό — ποτέ πάνω σε πληκτρολογημένη διόρθωση.
+  // Ίδιο μοτίβο «adjust state while rendering» με τα υπόλοιπα του διαλόγου, όχι effect με setState.
+  const infoDeps = [data];
+  const [prevInfoDeps, setPrevInfoDeps] = React.useState<readonly unknown[]>([]);
+  if (depsChanged(prevInfoDeps, infoDeps)) {
+    setPrevInfoDeps(infoDeps);
+    if (data) setInfo((p) => ({ ...p, address: p.address || data.address || '', zip: p.zip || data.zip || '', city: p.city || data.city || '' }));
+  }
 
   /**
    * Η «Δοκιμή» ΑΚΟΛΟΥΘΕΙ τον διακόπτη `softone.postingEnabled`.
@@ -231,14 +265,38 @@ export function CreateTraderDialog({
       .then((r) => (r.ok ? r.json() : null))
       .then((d: CodeSuggestion | null) => {
         if (ignore || !d) return;
+        // ΜΟΝΟ η ένδειξη: το πεδίο το γράφει ο παρακάτω effect, που ξέρει και το ΑΦΜ.
         setSuggestion(d);
-        // Γράφουμε ΜΟΝΟ σε κενό πεδίο ή πάνω στη δική μας προηγούμενη πρόταση.
-        setCode((cur) => (cur === '' || cur === proposed.current ? (d.code ?? '') : cur));
-        proposed.current = d.code ?? null;
       })
       .catch(() => null);
     return () => { ignore = true; };
   }, [open, kind]);
+
+  /**
+   * ΠΟΙΟΣ ΕΙΝΑΙ Ο ΚΩΔΙΚΟΣ (απόφαση του ιδιοκτήτη, 2026-12-25):
+   *
+   *   έχει ΑΦΜ        → ο κωδικός ΕΙΝΑΙ το ΑΦΜ (ελληνικό σκέτο, ξένο με το πρόθεμα χώρας)·
+   *   λιανική/ιδιώτης → τον παράγει η εφαρμογή (ο επόμενος της σειράς του τύπου).
+   *
+   * «Έχει ΑΦΜ» σημαίνει ΑΛΗΘΙΝΟ ΑΦΜ: ελληνικό που περνά τον έλεγχο ψηφίου, ή ξένο με πρόθεμα.
+   * Τα `0000000000` που υπάρχουν στο μητρώο δεν είναι ΑΦΜ και δεν γίνονται κωδικός.
+   *
+   * ΜΙΑ πηγή αλήθειας: μόνο αυτός ο effect γράφει στο πεδίο. Πριν έγραφαν δύο (η πρόταση
+   * κωδικού και το ΑΦΜ) και η σειρά τους εξαρτιόταν από το ποια απάντηση ερχόταν πρώτη.
+   */
+  const afmAsCode = isForeign ? (cleanAfm || '') : (isValidAfm(cleanAfm) ? cleanAfm : '');
+  const wantedCode = afmAsCode || suggestion?.code || '';
+  React.useEffect(() => {
+    if (!open || !wantedCode) return;
+    // Η ΠΡΟΗΓΟΥΜΕΝΗ πρόταση σε τοπική μεταβλητή ΠΡΙΝ ενημερωθεί το ref: ο updater του `setCode`
+    // τρέχει στο επόμενο render και θα έβλεπε ήδη τη ΝΕΑ τιμή, οπότε η σύγκριση δεν θα πετύχαινε
+    // ποτέ και το πεδίο θα κρατούσε τον κωδικό του προηγούμενου τύπου.
+    const prev = proposed.current;
+    proposed.current = wantedCode;
+    // Γράφουμε ΜΟΝΟ σε κενό πεδίο ή πάνω στη δική μας προηγούμενη πρόταση — ποτέ πάνω σε
+    // κωδικό που πληκτρολόγησε ο χρήστης.
+    setCode((cur) => (cur === '' || cur === prev ? wantedCode : cur));
+  }, [open, wantedCode]);
 
   /**
    * Μετά τη δημιουργία: η εμπορική κατηγορία στην εφαρμογή. Στην καρτέλα του SoftOne γράφεται ΜΟΝΟ αν η
@@ -280,11 +338,8 @@ export function CreateTraderDialog({
           irsData: isForeign ? null : data?.softoneDoy?.office?.key ?? null,
           profession: isForeign ? null : data?.profession ?? null,
           ...(isForeign ? { kad: null, kad1: null } : kadPayload(data?.softoneKad, kadRemoved)),
-          address: data?.address ?? null,
-          zip: data?.zip ?? null,
-          city: data?.city ?? null,
-          phone: contacts?.phone ?? null, phone2: contacts?.phone2 ?? null, fax: contacts?.fax ?? null,
-          email: contacts?.email ?? null, webpage: contacts?.webpage ?? null,
+          // Ό,τι δείχνει η φόρμα — όχι ό,τι είπε η ΑΑΔΕ: ο χρήστης μπορεί να τα έχει διορθώσει.
+          ...Object.fromEntries(Object.entries(info).map(([k, v]) => [k, v.trim() || null])),
           dryRun,
         }),
       });
@@ -335,16 +390,39 @@ export function CreateTraderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent size="xl" className="w-[95vw] gap-0 overflow-hidden p-0">
         <DialogHeader className="gap-1 border-b border-border px-5 pb-4 pt-5">
           <DialogTitle className="flex items-center gap-2.5 text-(length:--fs-15)">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-sisyphus-50 text-sisyphus-600"><FiUser className="h-4 w-4" /></span>
             Νέος {text.nom} {isGreek ? 'από ΑΑΔΕ' : isForeign ? `— ${countryLabel(country)}` : ''}
           </DialogTitle>
           <DialogDescription className="text-(length:--fs-12)">
-            Ο τύπος καρτέλας δεν επιλέγεται: τον ορίζει η σειρά του παραστατικού.
-            {reason ? ` ${reason}.` : ''}
+            {onKindChange
+              ? `Ο τύπος ορίζει το SODTYPE της καρτέλας στο SoftOne (${TRADER_KIND_SODTYPE[kind]}).`
+              : <>Ο τύπος καρτέλας δεν επιλέγεται: τον ορίζει η σειρά του παραστατικού.{reason ? ` ${reason}.` : ''}</>}
           </DialogDescription>
+          {onKindChange && (
+            <div role="radiogroup" aria-label="Τύπος καρτέλας" className="mt-1 flex flex-wrap gap-1">
+              {PICKABLE_KINDS.map((k) => {
+                const on = k === kind;
+                return (
+                  <button
+                    key={k} type="button" role="radio" aria-checked={on} onClick={() => onKindChange(k)}
+                    className={cn(
+                      'h-7 cursor-pointer rounded-md border px-2.5 text-(length:--fs-11) transition-colors',
+                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                      on
+                        ? 'border-sisyphus-600 bg-sisyphus-50 font-medium text-sisyphus-700'
+                        : 'border-input text-muted-foreground hover:bg-muted',
+                    )}
+                  >
+                    {TRADER_KIND_TEXT[k].nom}
+                    <span className="ml-1 font-mono text-(length:--fs-10) opacity-60">{TRADER_KIND_SODTYPE[k]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-auto bg-muted/20 px-4 py-3">
@@ -390,10 +468,12 @@ export function CreateTraderDialog({
                   <button type="button" onClick={() => { setCode(codeOffer); setCodeError(null); }} className="ml-1.5 cursor-pointer font-semibold underline">Χρήση του {codeOffer}</button>
                 )}
               </RowHint>
+            ) : afmAsCode ? (
+              <RowHint>Κωδικός: το ΑΦΜ. Χωρίς ΑΦΜ (λιανική) τον παράγει η εφαρμογή.</RowHint>
             ) : suggestion ? (
               <RowHint tone={suggestion.stale ? 'warn' : 'muted'}>
                 {suggestion.code
-                  ? `Κωδικός: ο επόμενος της σειράς ${text.acc} (${suggestion.taken} υπάρχοντες).`
+                  ? `Κωδικός: χωρίς ΑΦΜ (λιανική) — ο επόμενος της σειράς ${text.acc} (${suggestion.taken} υπάρχοντες).`
                   : 'Δεν υπάρχει αρκετό δείγμα για πρόταση κωδικού — συμπλήρωσέ τον.'}
                 {suggestion.stale && ' Η SoftOne δεν απάντησε — η πρόταση βγήκε από τον τοπικό καθρέφτη.'}
               </RowHint>
@@ -432,7 +512,6 @@ export function CreateTraderDialog({
                     : data.softoneDoy?.note ? <span className="block text-(length:--fs-11) text-amber-800 dark:text-amber-300">{data.softoneDoy.note} Θα μείνει κενή.</span> : null}
                 </dd>
                 <dt className="text-muted-foreground">Επάγγελμα</dt><dd className="min-w-0">{data.profession || '—'}</dd>
-                <dt className="text-muted-foreground">Διεύθυνση</dt><dd className="min-w-0">{[data.address, data.zip, data.city].filter(Boolean).join(', ') || '—'}</dd>
                 <dt className="text-muted-foreground">Νομική μορφή</dt><dd className="min-w-0">{data.legalForm || '—'}</dd>
                 {data.softoneKad && (data.softoneKad.primary || data.softoneKad.secondary) && (
                   <><dt className="pt-0.5 text-muted-foreground">ΚΑΔ</dt><dd className="min-w-0"><KadField kads={data.softoneKad} removed={kadRemoved} onToggle={toggleKad} /></dd></>
@@ -446,16 +525,42 @@ export function CreateTraderDialog({
               onChange={(v) => { setClassSel(v); setClassTouched(true); }} />
           )}
 
-          {/* ── 3. ΑΠΟ ΤΟ ΠΑΡΑΣΤΑΤΙΚΟ: επικοινωνία (η ΑΑΔΕ δεν τη δίνει). */}
-          {contacts && Object.values(contacts).some(Boolean) && (
-            <FormSection tone="violet" icon={<FiPhone />} title="Επικοινωνία" aside="από το παραστατικό">
-              <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-(length:--fs-12)">
-                {([['Τηλέφωνο', contacts.phone], ['Τηλέφωνο 2', contacts.phone2], ['Fax', contacts.fax], ['Email', contacts.email], ['Ιστοσελίδα', contacts.webpage]] as const)
-                  .filter(([, v]) => v)
-                  .map(([k, v]) => <React.Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 truncate">{v}</dd></React.Fragment>)}
-              </dl>
-            </FormSection>
-          )}
+          {/* ── 3. ΕΔΡΑ ΚΑΙ ΕΠΙΚΟΙΝΩΝΙΑ: επεξεργάσιμα. Η ΑΑΔΕ δίνει τη διεύθυνση, το παραστατικό τα
+              τηλέφωνα — ό,τι λείπει ή είναι λάθος το γράφει ο χρήστης. */}
+          <FormSection
+            tone="violet" icon={<FiPhone />} title="Έδρα & επικοινωνία"
+            aside={contacts && Object.values(contacts).some(Boolean) ? 'από το παραστατικό' : undefined}
+          >
+            <div className="grid grid-cols-12 gap-x-3 gap-y-2">
+              <KitField label="Διεύθυνση" htmlFor="ct-address" className="col-span-12 sm:col-span-7">
+                <Input id="ct-address" value={info.address} onChange={field('address')} placeholder="οδός και αριθμός" className={fieldCls} />
+              </KitField>
+              <KitField label="Τ.Κ." htmlFor="ct-zip" className="col-span-4 sm:col-span-2">
+                <Input id="ct-zip" value={info.zip} onChange={field('zip')} placeholder="10559" inputMode="numeric" className={cn(fieldCls, 'font-mono')} />
+              </KitField>
+              <KitField label="Πόλη" htmlFor="ct-city" className="col-span-8 sm:col-span-3">
+                <Input id="ct-city" value={info.city} onChange={field('city')} placeholder="ΑΘΗΝΑ" className={fieldCls} />
+              </KitField>
+              <KitField label="Περιοχή / νομός" htmlFor="ct-district" className="col-span-12 sm:col-span-4">
+                <Input id="ct-district" value={info.district} onChange={field('district')} placeholder="προαιρετικό" className={fieldCls} />
+              </KitField>
+              <KitField label="Τηλέφωνο" htmlFor="ct-phone" className="col-span-12 sm:col-span-4">
+                <Input id="ct-phone" type="tel" value={info.phone} onChange={field('phone')} placeholder="2101234567" inputMode="tel" className={cn(fieldCls, 'font-mono')} />
+              </KitField>
+              <KitField label="Τηλέφωνο 2" htmlFor="ct-phone2" className="col-span-6 sm:col-span-4">
+                <Input id="ct-phone2" type="tel" value={info.phone2} onChange={field('phone2')} placeholder="κινητό" inputMode="tel" className={cn(fieldCls, 'font-mono')} />
+              </KitField>
+              <KitField label="Fax" htmlFor="ct-fax" className="col-span-6 sm:col-span-4">
+                <Input id="ct-fax" value={info.fax} onChange={field('fax')} placeholder="προαιρετικό" className={cn(fieldCls, 'font-mono')} />
+              </KitField>
+              <KitField label="Email" htmlFor="ct-email" className="col-span-12 sm:col-span-8">
+                <Input id="ct-email" type="email" value={info.email} onChange={field('email')} placeholder="info@example.gr" className={fieldCls} />
+              </KitField>
+              <KitField label="Ιστοσελίδα" htmlFor="ct-webpage" className="col-span-12">
+                <Input id="ct-webpage" value={info.webpage} onChange={field('webpage')} placeholder="www.example.gr" className={fieldCls} />
+              </KitField>
+            </div>
+          </FormSection>
 
           {dryPayload != null && (
             <div className="space-y-1.5 pt-1">

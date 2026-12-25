@@ -12,6 +12,7 @@ import { scopeKey, worldOfLines } from '@/lib/ocr/memory-scope';
 import { loadDocumentJson, saveDocumentJson } from '@/lib/ocr/document';
 import { setPath } from '@/lib/ocr/canonical';
 import { SODTYPE_LABEL, TRADER_KIND_SODTYPE, type TraderKind } from '@/lib/softone';
+import type { IssuerTraderKind } from '@/lib/ocr/posting-target';
 import {
   groupLines,
   normalizeLineText,
@@ -95,11 +96,12 @@ export const TRADER_KIND_LABEL: Record<TraderKind, string> = {
   supplier: SODTYPE_LABEL[TRADER_KIND_SODTYPE.supplier],
   creditor: SODTYPE_LABEL[TRADER_KIND_SODTYPE.creditor],
   debtor: SODTYPE_LABEL[TRADER_KIND_SODTYPE.debtor],
+  customer: SODTYPE_LABEL[TRADER_KIND_SODTYPE.customer],
 };
 
 
 /** Δείγματα κωδικών ανά τύπο συναλλασσομένου — για να ΔΕΙΞΟΥΜΕ, όχι να μαντέψουμε. */
-export type TraderCodeSamples = Record<TraderKind, string[]>;
+export type TraderCodeSamples = Record<IssuerTraderKind, string[]>;
 
 /** Πόσα δείγματα κωδικών δείχνουμε ανά τύπο. */
 const CODE_SAMPLES = 4;
@@ -122,7 +124,7 @@ const CODE_SAMPLES = 4;
  */
 export async function loadTraderCodeSamples(): Promise<TraderCodeSamples> {
   const empty: TraderCodeSamples = { supplier: [], creditor: [], debtor: [] };
-  const kinds = Object.keys(empty) as TraderKind[];
+  const kinds = Object.keys(empty) as IssuerTraderKind[];
   const lists = await Promise.all(
     kinds.map((k) =>
       prisma.softoneTrader
@@ -156,7 +158,7 @@ export interface TraderCard {
   /** Ελληνική ετικέτα τύπου («Προμηθευτής» / «Πιστωτής» / «Χρεώστης»). */
   label: string;
   /** Ο τύπος με τα ονόματα της εφαρμογής — `null` για SODTYPE εκτός των τριών. */
-  kind: TraderKind | null;
+  kind: IssuerTraderKind | null;
 }
 
 /**
@@ -164,7 +166,7 @@ export interface TraderCard {
  * (μέσω της σειράς τους) και καμία γραμμή `TRDR` με αυτό το SODTYPE δεν υπάρχει για το ΑΦΜ.
  */
 export interface MissingTraderKind {
-  kind: TraderKind;
+  kind: IssuerTraderKind;
   sodtype: number;
   /** Πόσα εκκρεμή παραστατικά της ομάδας τον ζητούν. */
   docCount: number;
@@ -198,7 +200,7 @@ export interface TraderGroup {
   total: number;
   lastDate: string | null;
   thumbUrl: string | null;
-  suggestedKind: TraderKind;
+  suggestedKind: IssuerTraderKind;
   /** Οι καρτέλες που ΥΠΑΡΧΟΥΝ ήδη στο SoftOne για αυτό το ΑΦΜ (τύπος, κωδικός, επωνυμία). */
   cards: TraderCard[];
   /**
@@ -245,7 +247,7 @@ interface TraderAcc {
   seriesKinds: SeriesTraderKind[];
   invoiceKinds: (string | null)[];
   /** Τύποι που ζητούν τα έγγραφα και λείπουν, με τις σειρές που τους επιβάλλουν. */
-  needs: Map<TraderKind, { kind: TraderKind; sodtype: number; docCount: number; series: Set<string> }>;
+  needs: Map<IssuerTraderKind, { kind: IssuerTraderKind; sodtype: number; docCount: number; series: Set<string> }>;
   unknownSeriesDocs: number;
   docs: TraderQueueDoc[];
 }
@@ -258,12 +260,15 @@ const topName = (names: Map<string, number>): string | null => {
 };
 
 /** SODTYPE → τύπος της εφαρμογής. Ο ΙΔΙΟΣ χάρτης με τη δημιουργία καρτέλας, ανάποδα. */
-const KIND_BY_SODTYPE = new Map<number, TraderKind>(
-  (Object.keys(TRADER_KIND_SODTYPE) as TraderKind[]).map((k) => [TRADER_KIND_SODTYPE[k], k]),
+// Μόνο εκδότες: ο πελάτης (13) δεν εκδίδει παραστατικό προς εμάς και δεν έχει θέση στις ουρές.
+const KIND_BY_SODTYPE = new Map<number, IssuerTraderKind>(
+  (Object.keys(TRADER_KIND_SODTYPE) as TraderKind[])
+    .filter((k): k is IssuerTraderKind => k !== 'customer')
+    .map((k) => [TRADER_KIND_SODTYPE[k], k]),
 );
 
 /** Ελληνική αιτιατική του τύπου — για το «Χρειάζεται καρτέλα πιστωτή…». */
-const KIND_ACCUSATIVE: Record<TraderKind, string> = {
+const KIND_ACCUSATIVE: Record<IssuerTraderKind, string> = {
   supplier: 'προμηθευτή', creditor: 'πιστωτή', debtor: 'χρεώστη',
 };
 

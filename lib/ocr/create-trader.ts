@@ -21,7 +21,7 @@ import {
 } from '@/lib/softone';
 import { normalizeAfm } from '@/lib/ocr/validate';
 
-export type TraderKind = 'supplier' | 'creditor' | 'debtor';
+export type TraderKind = 'supplier' | 'creditor' | 'debtor' | 'customer';
 
 export interface CreateTraderJob {
   /** Το ΑΦΜ όπως το κρατά η ομάδα παραστατικών — μπορεί να διαφέρει από το τελικό `vatId`. */
@@ -155,7 +155,7 @@ export async function createTraderInSoftone(job: CreateTraderJob): Promise<Creat
 export function parseCreateTraderJob(p: Record<string, unknown>): CreateTraderJob {
   const j = p as Partial<CreateTraderJob>;
   const kind = j.kind;
-  if (kind !== 'supplier' && kind !== 'creditor' && kind !== 'debtor') {
+  if (kind !== 'supplier' && kind !== 'creditor' && kind !== 'debtor' && kind !== 'customer') {
     throw new Error(`Η εργασία δεν έχει έγκυρο τύπο συναλλασσομένου («${String(kind)}»).`);
   }
   if (typeof j.afm !== 'string' || !j.afm) throw new Error('Η εργασία δεν έχει ΑΦΜ.');

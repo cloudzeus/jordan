@@ -211,6 +211,7 @@ export const SETTING_CATALOG: SettingDef[] = [
   { key: 'softone.traderCodeMask.supplier', category: 'integrations', label: 'Μάσκα κωδικού προμηθευτή', description: 'Ο ΠΡΩΤΟΣ κωδικός προμηθευτή (π.χ. 0001). Χρησιμοποιείται μόνο όταν δεν υπάρχει κανένας προμηθευτής στο SoftOne για να συμπεραθεί το σχήμα. Κενό = καμία πρόταση.', type: 'text', defaultValue: '' },
   { key: 'softone.traderCodeMask.creditor', category: 'integrations', label: 'Μάσκα κωδικού πιστωτή',   description: 'Ο ΠΡΩΤΟΣ κωδικός πιστωτή (π.χ. 53-00001). Χρησιμοποιείται μόνο όταν δεν υπάρχει κανένας πιστωτής στο SoftOne για να συμπεραθεί το σχήμα. Κενό = καμία πρόταση.', type: 'text', defaultValue: '' },
   { key: 'softone.traderCodeMask.debtor',   category: 'integrations', label: 'Μάσκα κωδικού χρεώστη',   description: 'Ο ΠΡΩΤΟΣ κωδικός χρεώστη. Χρησιμοποιείται μόνο όταν δεν υπάρχει κανένας χρεώστης στο SoftOne για να συμπεραθεί το σχήμα. Κενό = καμία πρόταση.', type: 'text', defaultValue: '' },
+  { key: 'softone.traderCodeMask.customer', category: 'integrations', label: 'Μάσκα κωδικού πελάτη',    description: 'Ο ΠΡΩΤΟΣ κωδικός πελάτη. Χρησιμοποιείται μόνο όταν δεν υπάρχει κανένας πελάτης στο SoftOne για να συμπεραθεί το σχήμα. Κενό = καμία πρόταση.', type: 'text', defaultValue: '' },
   // Ίδια ακριβώς λογική για τα μητρώα ειδών: πρόταση από το σχήμα των υπαρχόντων κωδικών και,
   // μόνο για ΑΔΕΙΟ μητρώο, από τη μάσκα. Κενό = κανένας προτεινόμενος κωδικός (το πεδίο μένει
   // κενό με εξήγηση) — η εφαρμογή δεν φτιάχνει ποτέ κωδικό από την περιγραφή της γραμμής.

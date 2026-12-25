@@ -9,7 +9,7 @@ import { TRADER_KIND_LABEL } from '@/lib/ocr/queues';
 import {
   buildTraderPayload, softoneFetchCountries, softoneIrsDataError, softoneKadError, softoneNextTraderCode,
   matchCountryId, isMissingCodeError, isDuplicateCodeError, clearTraderCodeCache,
-  SoftoneTransportError, SoftoneConfigError, TRADER_KIND_SODTYPE, type SoftoneCountry,
+  SoftoneTransportError, SoftoneConfigError, TRADER_KIND_SODTYPE, type SoftoneCountry, type TraderKind,
 } from '@/lib/softone';
 import { createTraderInSoftone } from '@/lib/ocr/create-trader';
 import { enqueueAndSend } from '@/lib/softone-sync/outbox';
@@ -21,7 +21,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const Body = z.object({
-  kind: z.enum(['supplier', 'creditor', 'debtor']),
+  kind: z.enum(['supplier', 'creditor', 'debtor', 'customer']),
   name: z.string().trim().min(1, 'Η επωνυμία είναι υποχρεωτική').max(200),
   code: z.string().trim().max(30).nullable().optional(),
   /**
@@ -34,6 +34,7 @@ const Body = z.object({
   kad: z.number().int().positive().nullable().optional(),
   kad1: z.number().int().positive().nullable().optional(),
   address: z.string().trim().max(200).nullable().optional(),
+  district: z.string().trim().max(100).nullable().optional(),
   zip: z.string().trim().max(20).nullable().optional(),
   city: z.string().trim().max(100).nullable().optional(),
   phone: z.string().trim().max(50).nullable().optional(),
@@ -50,7 +51,7 @@ const Body = z.object({
   dryRun: z.boolean().optional(),
 });
 
-// POST — δημιουργεί προμηθευτή (SODTYPE 12), πιστωτή (16) ή χρεώστη (15) στο SoftOne για τον
+// POST — δημιουργεί προμηθευτή (SODTYPE 12), πιστωτή (16), χρεώστη (15) ή πελάτη (13) στο SoftOne για τον
 // εκδότη του ΑΦΜ, τον καθρεφτίζει τοπικά και τον γράφει σε ΟΛΑ τα έγγραφα του
 // ΑΦΜ (spec 2026-09-11 §2). `dryRun` επιστρέφει μόνο το setData payload.
 export async function POST(req: Request, { params }: { params: Promise<{ afm: string }> }) {
@@ -100,6 +101,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ afm: st
     kad: b.kad ?? null,
     kad1: b.kad1 ?? null,
     address: b.address ?? null,
+    district: b.district ?? null,
     zip: b.zip ?? null,
     city: b.city ?? null,
     phone: b.phone ?? null,
@@ -214,7 +216,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ afm: st
  * Ο επόμενος ελεύθερος κωδικός για τον τύπο — ΜΟΝΟ για να τον προτείνουμε μετά από
  * άρνηση του SoftOne. Ποτέ δεν πετάει: χωρίς πρόταση, το UI δείχνει απλώς το μήνυμα.
  */
-async function suggest(kind: 'supplier' | 'creditor' | 'debtor'): Promise<string | null> {
+async function suggest(kind: TraderKind): Promise<string | null> {
   try {
     const mask = await getSetting<string>(traderCodeMaskKey(kind), '').catch(() => '');
     const mirror = await prisma.softoneTrader

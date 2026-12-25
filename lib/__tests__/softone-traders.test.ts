@@ -72,6 +72,18 @@ describe('buildTraderPayload', () => {
     expect(buildTraderPayload('debtor', { ...INPUT, kad1: 9 }).DATA.DEBEXTRA).toEqual([{ KAD1: 9 }]);
   });
 
+  // Ο πελάτης (13) δημιουργείται μόνο από το μητρώο συναλλασσομένων, ποτέ από τη ροή OCR.
+  // Το ζεύγος CUSTOMER/CUSEXTRA επαληθεύτηκε με `getObjectTables` στην εγκατάσταση.
+  it('πελάτης → object CUSTOMER με ΙΔΙΑ γραμμή και ΚΑΔ στο CUSEXTRA', () => {
+    const cus = buildTraderPayload('customer', INPUT);
+    expect(cus.OBJECT).toBe('CUSTOMER');
+    expect(cus.KEY).toBe('');
+    expect(row(cus)).toEqual(row(buildTraderPayload('supplier', INPUT)));
+    expect(row(cus)).not.toHaveProperty('SODTYPE');
+    expect(buildTraderPayload('customer', { ...INPUT, kad: 4435 }).DATA.CUSEXTRA).toEqual([{ KAD: 4435 }]);
+    expect(TRADER_KIND_SODTYPE.customer).toBe(13);
+  });
+
   it('χωρίς ΚΑΔ (ή με άκυρο/ίδιο) δεν στέλνεται πίνακας ή διπλή τιμή', () => {
     expect(Object.keys(buildTraderPayload('supplier', INPUT).DATA)).toEqual(['SUPPLIER']);
     expect(Object.keys(buildTraderPayload('supplier', { ...INPUT, kad: 0, kad1: null }).DATA)).toEqual(['SUPPLIER']);
@@ -218,7 +230,7 @@ describe('softoneCreateTrader', () => {
     queue = [{ success: true, id: '5006' }, { success: true, data: [['5006', 'Χ.0001', '16']] }];
     // Ο χρεώστης περιμένει 15: γραμμή με 16 είναι εξίσου λάθος.
     await expect(softoneCreateDebtor(INPUT)).rejects.toThrow('Η εγγραφή δεν επιβεβαιώθηκε στο SoftOne');
-    expect(TRADER_KIND_SODTYPE).toEqual({ supplier: 12, creditor: 16, debtor: 15 });
+    expect(TRADER_KIND_SODTYPE).toEqual({ supplier: 12, creditor: 16, debtor: 15, customer: 13 });
   });
 
   it.each([

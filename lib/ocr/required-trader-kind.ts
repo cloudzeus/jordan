@@ -1,6 +1,6 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
-import { SODTYPE_FOR_OBJECT, resolvePostingTarget, type PostObject, type PostingTarget } from '@/lib/ocr/posting-target';
+import { SODTYPE_FOR_OBJECT, resolvePostingTarget, type IssuerTraderKind, type PostObject, type PostingTarget } from '@/lib/ocr/posting-target';
 import { TRADER_KIND_SODTYPE, type TraderKind } from '@/lib/softone';
 
 /**
@@ -26,7 +26,7 @@ export interface RequiredTraderKind {
   /** `TRDR.SODTYPE` που δέχεται η κεφαλίδα (12 / 16 / 15). */
   sodtype: number;
   /** Ο ίδιος τύπος με τα ονόματα της εφαρμογής. */
-  kind: TraderKind;
+  kind: IssuerTraderKind;
   /** Το object καταχώρισης που το επέβαλε (για εξηγήσεις στο UI). */
   object: PostObject;
 }
@@ -38,8 +38,11 @@ export interface DocSeriesRef {
 }
 
 /** SODTYPE → όνομα τύπου. Παράγεται από τον ΙΔΙΟ χάρτη που χρησιμοποιεί η δημιουργία καρτέλας. */
-const KIND_BY_SODTYPE = new Map<number, TraderKind>(
-  (Object.keys(TRADER_KIND_SODTYPE) as TraderKind[]).map((k) => [TRADER_KIND_SODTYPE[k], k]),
+// Μόνο εκδότες: η σειρά ενός παραστατικού δεν ζητά ποτέ καρτέλα πελάτη (13).
+const KIND_BY_SODTYPE = new Map<number, IssuerTraderKind>(
+  (Object.keys(TRADER_KIND_SODTYPE) as TraderKind[])
+    .filter((k): k is IssuerTraderKind => k !== 'customer')
+    .map((k) => [TRADER_KIND_SODTYPE[k], k]),
 );
 
 /** Κλειδί ομαδοποίησης μιας σειράς: ενότητα + κωδικός. */
