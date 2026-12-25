@@ -49,7 +49,10 @@ export function DocumentsPanel({ contract: c, canManage }: { contract: ContractV
     { key: 'customer', partyId: null as string | null, taskId: null as string | null, title: docTitle(c.stage, 'CUSTOMER'), who: c.customer?.name ?? c.customerName ?? 'Πελάτης', amount: c.totals.gross, ok: c.lines.length > 0 },
     ...c.parties.flatMap((p) => {
       const mine = c.lines.filter((l) => l.partyKey === p.key);
-      const keys = [...new Set(mine.map((l) => l.taskKey ?? ''))];
+      // Έγγραφα γραμμένα πριν το χώρισμα ανά εργασία δεν έχουν εργασία. Κρατάμε την κάρτα τους,
+      // αλλιώς θα χάνονταν από την οθόνη (προεπισκόπηση, εκδόσεις, επαναποστολή).
+      const oldDoc = c.documents.some((d) => d.partyId === p.key && (d.taskId ?? null) === null);
+      const keys = [...new Set([...mine.map((l) => l.taskKey ?? ''), ...(oldDoc ? [''] : [])])];
       return (keys.length ? keys : ['']).map((k) => ({
         key: `${p.key}:${k}`, partyId: p.key as string | null, taskId: (k || null) as string | null,
         title: k ? `Ανάθεση εργασίας — ${workLabel(k)}` : 'Σύμβαση ανάθεσης εργασιών',

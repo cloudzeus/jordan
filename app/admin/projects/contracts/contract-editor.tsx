@@ -415,7 +415,9 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
         .map((room) => ({ key: `new-${uid()}`, name: room.name, kind: guessAreaKind(room.name), floorM2: room.floorM2, wallsM2: room.wallsM2, roomId: room.id }));
       const areas = [...p.areas.map((a) => {
         const room = a.roomId ? r.rooms.find((x) => x.id === a.roomId) : null;
-        return room ? { ...a, name: a.name || room.name, floorM2: room.floorM2, wallsM2: room.wallsM2 } : a;
+        // Χώρος που ήρθε από παλιά προσφορά είναι ανώνυμος: παίρνει τώρα όνομα ΚΑΙ είδος από την κάτοψη.
+        if (!room) return a;
+        return { ...a, name: a.name || room.name, kind: a.name ? a.kind : guessAreaKind(room.name), floorM2: room.floorM2, wallsM2: room.wallsM2 };
       }), ...fresh];
       return { floorPlanId: r.floorPlanId, floorPlanTitle: r.title, rooms: r.rooms, pins: r.pins, lines: [...kept, ...net], areas };
     });
@@ -423,7 +425,12 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     void recalcRooms(r.rooms, null);
   };
   const unlinkPlan = () => {
-    up((p) => ({ floorPlanId: null, floorPlanTitle: null, rooms: [], pins: [], lines: p.lines.map((l) => ({ ...l, roomId: null })) }));
+    // Και οι χώροι ξεχνούν την κάτοψη: αλλιώς μια νέα κάτοψη θα έφτιαχνε δεύτερο χώρο για το ίδιο δωμάτιο.
+    up((p) => ({
+      floorPlanId: null, floorPlanTitle: null, rooms: [], pins: [],
+      lines: p.lines.map((l) => ({ ...l, roomId: null })),
+      areas: p.areas.map((a) => ({ ...a, roomId: null })),
+    }));
     toast.message('Η κάτοψη αποσυνδέθηκε — οι γραμμές των χώρων έμειναν ως απλές γραμμές.');
   };
 
@@ -687,7 +694,6 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
       // Ο έλεγχος τρέχει μέσα στο πάνελ (χρειάζεται πρότυπα από τον server)· εδώ φαίνεται μόνο το
       // προφανές: εργασία με γραμμές αλλά χωρίς χώρο δεν μπαίνει στο χρονοδιάγραμμα.
       problems: (!t.areaKey && ls.length ? 1 : 0),
-      hasSentRfp: false,
     };
   });
 

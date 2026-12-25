@@ -12,6 +12,8 @@ import { dayEl, eur, qtyEl, type ContractDoc } from './core';
 export type PdfLine = {
   kind: string; code: string | null; name: string; notes: string | null; qty: number; unit: string | null; unitPrice: number | null; discount: number; amount: number;
   /** Χώρος · εργασία — οι γραμμές μπαίνουν σε ξεχωριστό πίνακα ανά εργασία. */
+  /** Κλειδί ομάδας (id εργασίας) — δύο εργασίες με ίδιο όνομα μένουν χωριστές. */
+  groupKey?: string | null;
   group?: string | null;
   /** Μία γραμμή κάτω από την εργασία: παραδοτέα, διάστημα, καιρός. */
   groupNote?: string | null;
@@ -313,11 +315,14 @@ export async function renderContractPdf(d: ContractPdfData): Promise<Buffer> {
   w.section(party ? 'Πίνακας εργασιών & αμοιβής' : 'Υλικά & υπηρεσίες');
   // Ένας πίνακας ανά εργασία (χώρος · τι γίνεται), με τη σειρά που ήρθαν οι γραμμές· χωρίς
   // ομάδες μένει ένας πίνακας, όπως πριν. Η αρίθμηση τρέχει σε όλο το έγγραφο.
-  const groups: { label: string | null; note: string | null; lines: PdfLine[] }[] = [];
+  // Ομαδοποίηση με το ΚΛΕΙΔΙ της εργασίας, όχι με την ετικέτα: δύο διαφορετικές εργασίες μπορεί να
+  // γράφονται ολόιδια (ίδιο όνομα σε ίδιο χώρο) και δεν πρέπει να πέσουν σε έναν πίνακα.
+  const groups: { key: string | null; label: string | null; note: string | null; lines: PdfLine[] }[] = [];
   for (const l of d.lines) {
+    const key = l.groupKey ?? l.group ?? null;
     const g = groups[groups.length - 1];
-    if (g && g.label === (l.group ?? null)) g.lines.push(l);
-    else groups.push({ label: l.group ?? null, note: l.groupNote ?? null, lines: [l] });
+    if (g && g.key === key) g.lines.push(l);
+    else groups.push({ key, label: l.group ?? null, note: l.groupNote ?? null, lines: [l] });
   }
   let n = 0;
   for (const g of groups) {

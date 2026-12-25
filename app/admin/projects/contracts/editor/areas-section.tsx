@@ -20,8 +20,6 @@ export type AreaWork = {
   net: number; lineCount: number; weatherDependent: boolean; materialLabel: string | null;
   /** Πόσα προβλήματα βρήκε ο έλεγχος της εργασίας (λείπει κόλλα, πολλή κόλλα…). */
   problems: number;
-  /** Έχει σταλεί αίτημα σε συνεργείο για αυτή την εργασία; Τότε το σβήσιμο θέλει επιβεβαίωση. */
-  hasSentRfp: boolean;
 };
 
 const KIND_TONE: Record<AreaKind, string> = {
@@ -202,7 +200,7 @@ export function AreasSection({
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-(length:--fs-11) text-amber-900/80">Άνοιξε την εργασία και διάλεξε χώρο, αλλιώς δεν μπαίνει στο χρονοδιάγραμμα.</p>
+          <p className="mt-1 text-(length:--fs-11) text-amber-900/80">Άνοιξε την εργασία και διάλεξε χώρο, ώστε να ξέρει το συνεργείο πού δουλεύει.</p>
         </div>
       )}
     </div>

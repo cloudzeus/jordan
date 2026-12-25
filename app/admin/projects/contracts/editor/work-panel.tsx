@@ -72,14 +72,18 @@ export function WorkPanel({
   // Όλα τα ονόματα των γραμμών: η γνώση ταιριάζει με τα λόγια, όχι με τον κωδικό του είδους.
   const materialNames = lines.map((l) => l.name).join('|');
   const areaKind = area?.kind ?? 'INDOOR';
+  // Κάθε αναζήτηση γνώσης είναι μία κλήση embedding (κοστίζει). Ψάχνουμε μόνο όταν η εργασία έχει
+  // υλικό ή γραμμές — όχι σε κάθε πλήκτρο του ονόματος — και με άνετο debounce.
+  const hasMaterial = !!work.material || lines.length > 0;
   React.useEffect(() => {
+    if (!hasMaterial) { setKnow([]); return; }
     const q = new URLSearchParams({ name: work.name || '', materialKind: kind, areaKind, materials: materialNames });
     let ignore = false;
     const t = setTimeout(() => {
       fetch(`/api/admin/knowhow?${q}`).then((r) => r.json()).then((j) => { if (!ignore) setKnow(j.hits ?? []); }).catch(() => null);
-    }, 400);
+    }, 900);
     return () => { ignore = true; clearTimeout(t); };
-  }, [work.name, kind, areaKind, materialNames]);
+  }, [work.name, kind, areaKind, materialNames, hasMaterial]);
 
   /** Κρατάει μια γνώση και την ξαναζητά αμέσως, ώστε να φανεί και εδώ. */
   const keepKnowhow = async (body: {

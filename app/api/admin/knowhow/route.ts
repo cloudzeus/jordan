@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 // GET ?name=&materialKind=&areaKind=&materials=a,b — οι σχετικές γνώσεις για μια εργασία.
 export async function GET(req: Request) {
-  await requirePermission('projects.manage');
+  await requirePermission('projects.read');
   try {
     const u = new URL(req.url);
     const hits = await relevantKnowhow({

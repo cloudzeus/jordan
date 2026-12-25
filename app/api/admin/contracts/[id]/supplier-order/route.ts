@@ -26,6 +26,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const { trdr, items } = body.parse(await req.json().catch(() => ({})));
     const c = await prisma.contract.findUnique({ where: { id }, select: { number: true, title: true, siteAddress: true, siteZip: true, siteCity: true, siteDistrict: true, endDate: true } });
     if (!c) throw new ContractError('Η σύμβαση δεν βρέθηκε', 404);
+    // Μόνο είδη ΑΥΤΗΣ της σύμβασης: το PDF φέρει τον αριθμό της, δεν γίνεται παραγγελία για άσχετα είδη.
+    const own = new Set((await prisma.contractLine.findMany({ where: { contractId: id, mtrl: { not: null } }, select: { mtrl: true } })).map((l) => l.mtrl!));
+    const unknown = items.filter((i) => !own.has(i.mtrl));
+    if (unknown.length) throw new ContractError('Κάποια είδη δεν ανήκουν σε αυτή τη σύμβαση', 400);
     const mtrls = items.map((i) => i.mtrl);
     const [brand, products, supplier, costs] = await Promise.all([
       emailBrand(),

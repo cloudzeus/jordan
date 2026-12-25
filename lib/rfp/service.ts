@@ -12,6 +12,7 @@ import { sendLeadMail } from '@/lib/lead-mail';
 import { uploadEntityFile } from '@/lib/entity-files/service';
 import { floorPlanForDocument } from '@/lib/floorplan/plans';
 import { KIND_LABEL, dayEl, eur, type ContractKind } from '@/lib/contracts/core';
+import { awardableLines } from '@/lib/contracts/crew-fee-core';
 import { areaOnly, bidInput, canRespond, distributeAmount, rfpRef, specLines, type BidInput } from './core';
 import { eventHash, hashToken, newToken, sha256, validToken, verifyChain } from './chain';
 import { renderRfpPdf } from './pdf';
@@ -170,6 +171,10 @@ export async function createRfp(contractId: string, raw: unknown, user: User) {
   const input = rfpInput.parse(raw);
   const c = await contractForSpecs(contractId);
   if (!c.prjc && !c.trdr) throw new RfpError('Η προσφορά χρειάζεται πελάτη ή έργο (για τον φάκελο αρχείων)', 409);
+  // Η εργασία πρέπει να είναι ΑΥΤΗΣ της προσφοράς — αλλιώς το αίτημα θα έδειχνε σε ξένη δουλειά.
+  if (input.taskId && !(await prisma.contractTask.findFirst({ where: { id: input.taskId, contractId }, select: { id: true } }))) {
+    throw new RfpError('Η εργασία δεν ανήκει σε αυτή την προσφορά', 400);
+  }
   const snaps = [];
   const seen = new Set<string>();
   for (const r of input.recipients) {
@@ -337,8 +342,12 @@ export async function awardRecipient(rfpId: string, recipientId: string, user: U
   if (c.kind === 'PRODUCT') throw new RfpError('Ο τύπος «Μόνο προϊόν» δεν έχει συνεργεία — άλλαξε τον τύπο της σύμβασης', 409);
   const win = rfp.recipients.find((x) => x.id === recipientId);
   if (!win || win.status !== 'SUBMITTED' || !win.amount) throw new RfpError('Ανάθεση μόνο σε παραλήπτη που έχει υποβάλει προσφορά', 409);
-  const lines = c.lines.filter((l) => l.kind === 'SERVICE' && !l.partyId);
-  if (!lines.length) throw new RfpError('Δεν υπάρχουν εργασίες (γραμμές υπηρεσιών) χωρίς συνεργείο για να ανατεθούν', 409);
+  // Το αίτημα αφορούσε ΜΙΑ εργασία → η ανάθεση πιάνει μόνο αυτήν· αλλιώς θα χρέωνε το συνεργείο
+  // με δουλειά που δεν τιμολόγησε και θα μοίραζε το ποσό του σε ξένες γραμμές.
+  const lines = awardableLines(c.lines, rfp.taskId);
+  if (!lines.length) {
+    throw new RfpError(rfp.taskId ? 'Η εργασία του αιτήματος δεν έχει γραμμές για ανάθεση' : 'Δεν υπάρχουν εργασίες (γραμμές υπηρεσιών) χωρίς συνεργείο για να ανατεθούν', 409);
+  }
   const fees = distributeAmount(lines.map((l) => ({ id: l.id, weight: l.qty * l.unitPrice })), win.amount);
 
   const party = await prisma.$transaction(async (tx) => {
@@ -349,6 +358,9 @@ export async function awardRecipient(rfpId: string, recipientId: string, user: U
         afm: win.afm, specialty: win.specialty, scope: `${rfp.title} (${rfpRef(rfp.number)})`, sortOrder: c.parties.length,
       },
     });
+    // Η εργασία κρατά συνεργείο και αμοιβή (εκεί τα βλέπει και τα ξαναγράφει ο χρήστης)· οι γραμμές
+    // της παίρνουν το μερίδιό τους, γιατί από εκεί διαβάζουν τα PDF και τα σύνολα.
+    if (rfp.taskId) await tx.contractTask.update({ where: { id: rfp.taskId }, data: { partyId: p.id, crewFee: win.amount } });
     for (const l of lines) await tx.contractLine.update({ where: { id: l.id }, data: { partyId: p.id, crewFee: fees.get(l.id) ?? 0 } });
     await tx.rfpRecipient.update({ where: { id: win.id }, data: { status: 'AWARDED', partyId: p.id } });
     await tx.rfpRecipient.updateMany({ where: { rfpId, id: { not: win.id }, status: { in: ['INVITED', 'VIEWED', 'SUBMITTED'] } }, data: { status: 'NOT_AWARDED' } });

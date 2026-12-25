@@ -86,12 +86,13 @@ export async function generateDocument(contractId: string, partyId: string | nul
   const taskOrder = new Map(c.tasks.map((t, i) => [t.id, i]));
   const groupOf = (l: { taskId: string | null }) => {
     const t = l.taskId ? c.tasks.find((x) => x.id === l.taskId) : null;
-    if (!t) return { label: null as string | null, note: null as string | null };
+    if (!t) return { groupKey: null as string | null, group: null as string | null, groupNote: null as string | null };
     const where = t.areaId ? areaName.get(t.areaId) ?? null : null;
     const when = [elDay(t.wantedFrom), elDay(t.wantedTo)].filter(Boolean).join(' – ');
     return {
-      label: where ? `${where} · ${t.name}` : t.name,
-      note: [t.deliverables.length ? `Παραδοτέα: ${t.deliverables.join(' · ')}` : null, when ? `Διάστημα: ${when}` : null, t.weatherDependent ? 'Θέλει καλό καιρό' : null]
+      groupKey: t.id,
+      group: where ? `${where} · ${t.name}` : t.name,
+      groupNote: [t.deliverables.length ? `Παραδοτέα: ${t.deliverables.join(' · ')}` : null, when ? `Διάστημα: ${when}` : null, t.weatherDependent ? 'Θέλει καλό καιρό' : null]
         .filter(Boolean).join(' · ') || null,
     };
   };

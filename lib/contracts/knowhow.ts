@@ -6,13 +6,14 @@ import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { searchKnowledge } from '@/lib/assistant/search';
 import { syncAssistantChunk } from '@/lib/assistant/indexer';
+import { RECIPE_KINDS } from '@/lib/install-recipes-core';
 import { KNOWHOW_KINDS, knowhowQuery, type KnowhowWork } from './knowhow-core';
 
 export const knowhowInput = z.object({
   kind: z.enum(KNOWHOW_KINDS).default('OWNER'),
   title: z.string().trim().min(1, 'Δώστε τίτλο').max(200),
   body: z.string().trim().min(1, 'Γράψτε τι ξέρουμε').max(8000),
-  materialKind: z.enum(['TILE', 'STONE', 'CEMENT_MORTAR', 'MOSAIC']).nullish().transform((v) => v ?? null),
+  materialKind: z.enum(RECIPE_KINDS).nullish().transform((v) => v ?? null),
   areaKind: z.enum(['OUTDOOR', 'INDOOR', 'WET']).nullish().transform((v) => v ?? null),
   tags: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
   sourceUrl: z.string().trim().url().max(500).nullish().transform((v) => v ?? null),
