@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { syncErrorMessage } from '@/lib/softone-sync/sync-error';
 
 export type TraderRecord = {
@@ -87,6 +88,79 @@ function RoleChip({ role, onClick }: { role: ContactRole; onClick?: () => void }
     </button>
   );
 }
+/**
+ * Μαζικές ενέργειες. Όλες δουλεύουν πάνω στις γραμμές που έχει ήδη ο πίνακας — καμία κλήση στο
+ * SoftOne, άρα καμία αναμονή. Χωρίς επιλογή πέφτουν σε ΟΛΕΣ τις γραμμές του τρέχοντος φίλτρου,
+ * που είναι και η συνηθισμένη δουλειά («κατέβασέ μου τους προμηθευτές»).
+ */
+const CSV_COLS: [string, (c: ContactRow) => string][] = [
+  ['Κωδικός', (c) => c.code],
+  ['Επωνυμία', (c) => c.name],
+  ['Ρόλοι', (c) => c.roles.map((r) => ROLE_META[r].one).join(' + ')],
+  ['Α.Φ.Μ.', (c) => c.afm ?? ''],
+  ['Δ.Ο.Υ.', (c) => c.doy ?? ''],
+  ['Δραστηριότητα', (c) => c.note ?? c.profession ?? ''],
+  ['Διεύθυνση', (c) => c.address ?? ''],
+  ['Πόλη', (c) => c.city ?? ''],
+  ['Τ.Κ.', (c) => c.zip ?? ''],
+  ['Τηλέφωνο', (c) => c.phone ?? ''],
+  ['Τηλέφωνο 2', (c) => c.phone2 ?? ''],
+  ['Email', (c) => c.email ?? ''],
+  ['Ιστοσελίδα', (c) => c.webpage ?? ''],
+];
+
+function ContactsBulkActions({ rows, allRows, clear }: { rows: ContactRow[]; allRows: ContactRow[]; clear: () => void }) {
+  const target = rows.length > 0 ? rows : allRows;
+  const n = target.length.toLocaleString('el-GR');
+
+  /** Ερωτηματικό και BOM: έτσι το ανοίγει το Excel σε ελληνικά Windows χωρίς «σπασμένους» χαρακτήρες. */
+  const exportCsv = () => {
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const body = [CSV_COLS.map(([h]) => esc(h)).join(';'), ...target.map((c) => CSV_COLS.map(([, get]) => esc(get(c))).join(';'))].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + body], { type: 'text/csv;charset=utf-8' }));
+    a.download = `pelatologio-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast.success(`Κατέβηκε αρχείο με ${n} επαφές.`);
+  };
+
+  const copy = async (what: 'email' | 'phone') => {
+    const label = what === 'email' ? 'διευθύνσεις' : 'τηλέφωνα';
+    const vals = [...new Set(target.map((c) => (what === 'email' ? c.email : c.phone)).filter((v): v is string => !!v?.trim()).map((v) => v.trim()))];
+    if (vals.length === 0) { toast.info(`Καμία από τις ${n} επαφές δεν έχει ${label}.`); return; }
+    try {
+      await navigator.clipboard.writeText(vals.join(', '));
+      const missing = target.length - vals.length;
+      toast.success(`Αντιγράφηκαν ${vals.length} ${label}${missing > 0 ? ` · ${missing} επαφές δεν είχαν` : ''}`);
+    } catch { toast.error('Ο browser δεν επέτρεψε την αντιγραφή.'); }
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <Select
+        value=""
+        onValueChange={(v) => {
+          if (v === 'csv') exportCsv();
+          if (v === 'email' || v === 'phone') void copy(v);
+        }}
+      >
+        <SelectTrigger size="sm" className="w-[15rem] text-(length:--fs-12)" aria-label="Μαζικές ενέργειες">
+          <SelectValue placeholder={rows.length > 0 ? `Μαζικές ενέργειες (${rows.length})` : 'Μαζικές ενέργειες (όλες)'} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="csv" className="text-(length:--fs-12)">Εξαγωγή σε CSV ({n})</SelectItem>
+          <SelectItem value="email" className="text-(length:--fs-12)">Αντιγραφή email ({n})</SelectItem>
+          <SelectItem value="phone" className="text-(length:--fs-12)">Αντιγραφή τηλεφώνων ({n})</SelectItem>
+        </SelectContent>
+      </Select>
+      {rows.length > 0 && (
+        <Button variant="ghost" size="sm" onClick={clear} className="text-(length:--fs-12)">Καθάρισμα</Button>
+      )}
+    </div>
+  );
+}
+
 const DASH = <span className="text-muted-foreground/40">—</span>;
 const muted = (v: string | null, mono = false) =>
   v ? <span className={cn('text-(length:--fs-12) text-muted-foreground', mono && 'font-mono tabular-nums')}>{v}</span> : DASH;
@@ -432,12 +506,12 @@ export function TradersView({
             </span>
           )}
         </div>
-        <div className="overflow-x-auto p-3">
+        <div className="p-3">
           <DataTable
         /* ΣΕΙΡΑ ΘΥΣΙΑΣ: πρώτη η λιγότερο χρήσιμη. Κρύβονται όσες χρειαστεί ώστε ο πίνακας να
            ΧΩΡΑΕΙ — ποτέ οριζόντιο scroll. Το «Στήλες» υπερισχύει. */
         growColumnId="name"
-        responsiveHide={['webpage', 'fax', 'district', 'email', 'address', 'phone', 'doy']}
+        responsiveHide={['webpage', 'fax', 'district', 'email', 'address', 'phone', 'doy', 'docs', 'afm', 'code']}
             key={activeType ?? 'all'}
             filterAllColumns
             columns={columns}
@@ -450,6 +524,11 @@ export function TradersView({
               ? <TraderExpandPanel trader={r} canManage={canManage} canFiles={canFiles} onAction={(mode) => setDialog({ trdr: r.trdr, mode })} />
               : <LocalContactPanel row={r} />}
             toolbar={toolbar}
+            enableSelection
+            /* Η κεφαλίδα πιάνει και τις 430, όχι μόνο τη σελίδα: οι ενέργειες εδώ είναι ακίνδυνες
+               (εξαγωγή, αντιγραφή) και η συνηθισμένη δουλειά αφορά όλη τη λίστα. */
+            selectAllRows
+            selectionToolbar={({ rows: sel, clear }) => <ContactsBulkActions rows={sel} allRows={visible} clear={clear} />}
           />
         </div>
       </div>

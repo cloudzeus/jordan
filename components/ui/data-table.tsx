@@ -73,6 +73,12 @@ export interface DataTableProps<TData, TValue> {
   toolbar?: React.ReactNode;
   enableSelection?: boolean;
   /**
+   * Η κεφαλίδα επιλέγει ΟΛΕΣ τις φιλτραρισμένες γραμμές, όχι μόνο τη σελίδα. Για πίνακες με
+   * πολλές σελίδες όπου η μαζική ενέργεια αφορά όλη τη λίστα. Προεπιλογή: μόνο η σελίδα, που
+   * είναι το ασφαλές για πίνακες με καταστροφικές ενέργειες.
+   */
+  selectAllRows?: boolean;
+  /**
    * Μαζικές ενέργειες στη μπάρα. Δέχεται τις ΕΠΙΛΕΓΜΕΝΕΣ εγγραφές (μπορεί να είναι καμία — μια
    * ενέργεια σαν την εξαγωγή δουλεύει και σε όλη τη λίστα) και τον καθαρισμό της επιλογής.
    */
@@ -143,6 +149,7 @@ export function DataTable<TData, TValue>({
   emptyState,
   toolbar,
   enableSelection = false,
+  selectAllRows = false,
   selectionToolbar,
   initialColumnVisibility,
   responsiveHide,
@@ -255,9 +262,13 @@ export function DataTable<TData, TValue>({
         id: '__select',
         header: ({ table }) => (
           <Checkbox
-            checked={table.getIsAllPageRowsSelected() ? true : table.getIsSomePageRowsSelected() ? 'indeterminate' : false}
-            onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
-            aria-label="Επιλογή όλων"
+            checked={
+              selectAllRows
+                ? (table.getIsAllRowsSelected() ? true : table.getIsSomeRowsSelected() ? 'indeterminate' : false)
+                : (table.getIsAllPageRowsSelected() ? true : table.getIsSomePageRowsSelected() ? 'indeterminate' : false)
+            }
+            onCheckedChange={(v) => (selectAllRows ? table.toggleAllRowsSelected(!!v) : table.toggleAllPageRowsSelected(!!v))}
+            aria-label={selectAllRows ? 'Επιλογή όλων' : 'Επιλογή της σελίδας'}
           />
         ),
         cell: ({ row }) => (
@@ -301,7 +312,7 @@ export function DataTable<TData, TValue>({
     // σύρσιμο (η «Παραστατικό» έμεινε 25px). Κατώτατο = min(64, δηλωμένο πλάτος), ώστε οι μικρές
     // στήλες (επιλογή 32, ενέργειες 48) να μη φουσκώνουν.
     return [...cols, ...columns].map((c) => (c.minSize != null ? c : { ...c, minSize: Math.min(MIN_COL, c.size ?? 150) }));
-  }, [columns, expandable, enableSelection]);
+  }, [columns, expandable, enableSelection, selectAllRows]);
 
   /**
    * Η ΕΠΙΛΟΓΗ ΤΟΥ ΧΡΗΣΤΗ ΝΙΚΑΕΙ. Η αυτόματη απόκρυψη αγγίζει μόνο στήλες που ΔΕΝ έχει ρυθμίσει
@@ -321,7 +332,12 @@ export function DataTable<TData, TValue>({
       return columnVisibility[id as string] === false ? t : t + (c.size ?? 150);
     }, 0);
     const out: VisibilityState = { ...columnVisibility };
-    for (const id of responsiveHide) {
+    /**
+     * Η στήλη επιλογής θυσιάζεται ΤΕΛΕΥΤΑΙΑ, μετά από κάθε στήλη δεδομένων: σε πλάτος κινητού
+     * τα 32px της είναι συχνά η διαφορά ανάμεσα στο «χωράει» και σε οριζόντια μπάρα, και οι
+     * μαζικές ενέργειες είναι έτσι κι αλλιώς δουλειά γραφείου.
+     */
+    for (const id of enableSelection ? [...responsiveHide, '__select'] : responsiveHide) {
       if (total <= availWidth) break;
       if (Object.prototype.hasOwnProperty.call(columnVisibility, id)) continue;
       out[id] = false;
@@ -335,7 +351,7 @@ export function DataTable<TData, TValue>({
      * θα ήταν να μείνουν σταθερές και να κοπούν από το `overflow-hidden` της κάρτας.
      */
     return out;
-  }, [columnVisibility, responsiveHide, availWidth, enrichedColumns]);
+  }, [columnVisibility, responsiveHide, availWidth, enrichedColumns, enableSelection]);
 
   /** `true` όταν ούτε με όλες τις θυσίες χωράει ο πίνακας — τότε τα πλάτη γίνονται ελαστικά. */
   const mustShrink = React.useMemo(() => {
