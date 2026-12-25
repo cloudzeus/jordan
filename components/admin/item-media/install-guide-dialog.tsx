@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   FiTool, FiMic, FiSquare, FiEdit3, FiMoreVertical, FiRefreshCw, FiTrash2, FiCheck, FiFilm, FiImage,
   FiFileText, FiExternalLink, FiAlertTriangle, FiLoader, FiUploadCloud, FiPlus, FiCamera, FiHelpCircle,
+  FiBookOpen, FiSearch,
 } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,8 @@ import { toggleInstallSample, uploadVideoFrames } from './video-frames';
 
 const TONE = '#B45309';
 const REC = '#DC2626';
+const DOC = '#0369A1';
+const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
 const soft = (hex: string, pct: number) => `color-mix(in srgb, ${hex} ${pct}%, var(--background))`;
 const ITEM = 'cursor-pointer gap-2 text-(length:--fs-12)';
 const MAX_SECONDS = 10 * 60;
@@ -186,6 +189,16 @@ function NoteCard({ mtrl, note, index, canManage, onSaved, onRetranscribe, onDel
         <span className="rounded-full px-2 text-(length:--fs-11) font-semibold tabular-nums" style={{ color: TONE, backgroundColor: soft(TONE, 14) }}>#{index + 1}</span>
         {note.audioUrl ? (
           <audio src={note.audioUrl} controls preload="none" className="h-8 min-w-0 max-w-full flex-1 sm:max-w-xs" aria-label={`Ηχογράφηση ${index + 1}`} />
+        ) : note.sourceUrl ? (
+          <a
+            href={note.sourceUrl} target="_blank" rel="noopener noreferrer"
+            className="flex min-w-0 flex-1 items-center gap-1 truncate text-(length:--fs-11) underline-offset-2 hover:underline"
+            style={{ color: DOC }} title={note.sourceTitle ?? note.sourceUrl}
+          >
+            <FiBookOpen className="size-3 shrink-0" aria-hidden />
+            <span className="truncate">Από το manual · {host(note.sourceUrl)}</span>
+            <FiExternalLink className="size-3 shrink-0" aria-hidden />
+          </a>
         ) : (
           <span className="flex-1 text-(length:--fs-11) text-muted-foreground"><FiEdit3 className="mr-1 inline size-3" aria-hidden />Γραπτή σημείωση</span>
         )}
@@ -222,9 +235,133 @@ function NoteCard({ mtrl, note, index, canManage, onSaved, onRetranscribe, onDel
         rows={Math.min(10, Math.max(3, Math.ceil(text.length / 90)))}
         placeholder={note.audioUrl ? 'Κενό κείμενο — δοκίμασε «Νέα απομαγνητοφώνηση» ή γράψε εδώ.' : ''}
         aria-label={`Κείμενο ηχογράφησης ${index + 1}`}
-        className="block w-full resize-y rounded-b-lg bg-transparent px-3 py-2 text-(length:--fs-13) leading-relaxed text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn('block w-full resize-y bg-transparent px-3 py-2 text-(length:--fs-13) leading-relaxed text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', !note.sourceQuote && 'rounded-b-lg')}
       />
+      {note.sourceQuote && (
+        <p className="rounded-b-lg border-t px-3 py-1.5 text-(length:--fs-11) leading-snug text-muted-foreground" style={{ borderColor: soft(DOC, 30), backgroundColor: soft(DOC, 6) }}>
+          <span className="font-medium" style={{ color: DOC }}>Αυτούσιο: </span>«{note.sourceQuote}»
+        </p>
+      )}
     </li>
+  );
+}
+
+type ManualFinding = { topic: string; instruction: string; sourceUrl: string; sourceTitle: string; evidence: string };
+
+/**
+ * Αναζήτηση στα επίσημα εγχειρίδια του κατασκευαστή. Τίποτα δεν αποθηκεύεται μόνο του: ο χρήστης
+ * βλέπει πηγή και αυτούσιο απόσπασμα σε κάθε οδηγία και κρατά όσες αναγνωρίζει.
+ */
+function ManualSearch({ mtrl, itemName, disabled, onAdded }: {
+  mtrl: number; itemName: string; disabled: boolean; onAdded: (notes: InstallNoteDTO[]) => void;
+}) {
+  const [query, setQuery] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [note, setNote] = React.useState<string | null>(null);
+  const [found, setFound] = React.useState<ManualFinding[] | null>(null);
+  const [picked, setPicked] = React.useState<Set<number>>(new Set());
+  const [saving, setSaving] = React.useState(false);
+
+  const search = async () => {
+    setBusy(true); setFound(null); setNote(null); setPicked(new Set());
+    try {
+      const res = await fetch(`/api/admin/items/${mtrl}/install-guide/manuals`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: query.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || 'Η αναζήτηση απέτυχε');
+      setNote(body.note || null);
+      setFound(body.findings ?? []);
+      // Προεπιλεγμένα όλα: ο χρήστης ξετσεκάρει ό,τι δεν ταιριάζει, αντί να τσεκάρει ένα-ένα.
+      setPicked(new Set((body.findings ?? []).map((_: unknown, i: number) => i)));
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const keep = async () => {
+    if (!found) return;
+    const chosen = found.filter((_, i) => picked.has(i));
+    if (!chosen.length) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/items/${mtrl}/install-guide/manuals`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keep: chosen }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || 'Οι οδηγίες δεν αποθηκεύτηκαν');
+      onAdded(body.notes ?? []);
+      setFound(null); setNote(null); setPicked(new Set());
+      toast.success(`Προστέθηκαν ${chosen.length} οδηγίες από το manual`);
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={query} onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !busy) { e.preventDefault(); void search(); } }}
+          placeholder={`${itemName} — οδηγίες εφαρμογής`} aria-label="Τι να ψάξει στα manual"
+          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-(length:--fs-13) outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => void search()}>
+          {busy ? <FiLoader className="animate-spin motion-reduce:animate-none" aria-hidden /> : <FiSearch aria-hidden />}
+          {busy ? 'Αναζήτηση…' : 'Αναζήτηση σε manual'}
+        </Button>
+      </div>
+
+      {note && <p className="text-(length:--fs-11) leading-snug text-muted-foreground">{note}</p>}
+
+      {found?.length === 0 && (
+        <p className="rounded-md border border-dashed border-border px-3 py-3 text-center text-(length:--fs-12) text-muted-foreground">
+          Δεν βρέθηκαν επίσημες οδηγίες για αυτό το είδος. Δοκίμασε με μάρκα και ακριβές μοντέλο.
+        </p>
+      )}
+
+      {!!found?.length && (
+        <>
+          <ul className="space-y-1.5">
+            {found.map((f, i) => (
+              <li key={`${f.sourceUrl}-${i}`} className="rounded-lg border" style={{ borderColor: soft(DOC, 35), backgroundColor: soft(DOC, 4) }}>
+                <label className="flex cursor-pointer items-start gap-2 px-2.5 py-2">
+                  <input
+                    type="checkbox" checked={picked.has(i)}
+                    onChange={(e) => setPicked((prev) => { const n = new Set(prev); if (e.target.checked) n.add(i); else n.delete(i); return n; })}
+                    className="mt-0.5 size-3.5 cursor-pointer accent-sky-700"
+                    aria-label={`Κράτα: ${f.topic}`}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-(length:--fs-12) font-medium text-foreground">{f.topic}</span>
+                    <span className="block text-(length:--fs-13) leading-snug text-foreground">{f.instruction}</span>
+                    <span className="mt-1 block text-(length:--fs-11) leading-snug text-muted-foreground">«{f.evidence}»</span>
+                  </span>
+                </label>
+                {/* Ένα manual δίνει συνήθως όλες τις οδηγίες: ο σύνδεσμος μπαίνει μία φορά, στην τελευταία της πηγής. */}
+                {found[i + 1]?.sourceUrl !== f.sourceUrl && (
+                  <a
+                    href={f.sourceUrl} target="_blank" rel="noopener noreferrer"
+                    className="flex items-center gap-1 border-t px-2.5 py-1 text-(length:--fs-11) underline-offset-2 hover:underline"
+                    style={{ borderColor: soft(DOC, 25), color: DOC }}
+                  >
+                    <FiBookOpen className="size-3 shrink-0" aria-hidden />
+                    <span className="truncate">{f.sourceTitle || host(f.sourceUrl)}</span>
+                    <FiExternalLink className="size-3 shrink-0" aria-hidden />
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => { setFound(null); setNote(null); }}>Άκυρο</Button>
+            <Button size="sm" disabled={!picked.size || saving} onClick={() => void keep()}>
+              {saving ? <FiLoader className="animate-spin motion-reduce:animate-none" aria-hidden /> : <FiCheck aria-hidden />}
+              Κράτα {picked.size} από {found.length}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -497,9 +634,24 @@ export function InstallGuideDialog({ mtrl, open, onOpenChange, canManage, onChan
                 ))}
               </section>
 
+              <section aria-label="Επίσημες οδηγίες κατασκευαστή">
+                <SectionTitle
+                  n={2} title="Επίσημες οδηγίες κατασκευαστή"
+                  hint="Αναζήτηση στα manual και στα τεχνικά φυλλάδια του προϊόντος. Κάθε οδηγία έρχεται με την πηγή της και το αυτούσιο απόσπασμα — κρατάς όσες αναγνωρίζεις. Συμπληρώνουν όσα είπες· δεν τα αντικαθιστούν."
+                />
+                {canManage ? (
+                  <ManualSearch
+                    mtrl={mtrl} itemName={state.item.name} disabled={generating}
+                    onAdded={(added) => setNotes((list) => [...list, ...added])}
+                  />
+                ) : (
+                  <p className="text-(length:--fs-12) text-muted-foreground">Χρειάζεται δικαίωμα διαχείρισης.</p>
+                )}
+              </section>
+
               <section aria-label="Δείγματα εγκατάστασης">
                 <SectionTitle
-                  n={2} title={`Δείγματα εγκατάστασης · ${samples.length}`}
+                  n={3} title={`Δείγματα εγκατάστασης · ${samples.length}`}
                   hint="Μάρκαρε φωτογραφίες/βίντεο της εγκατάστασης. Χρησιμοποιούνται ΜΟΝΟ για τον οδηγό — δεν εμφανίζονται σε προσφορές, portal ή site."
                 />
                 {canManage && (
@@ -534,7 +686,7 @@ export function InstallGuideDialog({ mtrl, open, onOpenChange, canManage, onChan
               </section>
 
               <section aria-label="Οδηγός">
-                <SectionTitle n={3} title="Οδηγός για τα μαστόρια" hint={`Το AI συνθέτει τα κείμενα, τα δείγματα και την κατηγορία (${state.profile.label}) σε οδηγό και τον σώζει ως PDF στα Αρχεία του είδους.`} />
+                <SectionTitle n={4} title="Οδηγός για τα μαστόρια" hint={`Το AI συνθέτει τα κείμενα, τις οδηγίες του κατασκευαστή, τα δείγματα και την κατηγορία (${state.profile.label}) σε απλή γλώσσα συνεργείου και τα σώζει ως PDF στα Αρχεία του είδους.`} />
                 {canManage && (
                   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed px-3 py-2.5" style={{ borderColor: soft(TONE, 45) }}>
                     <Button onClick={() => void generate()} disabled={!hasText || generating} className="text-white" style={{ backgroundColor: TONE }}>
@@ -543,7 +695,7 @@ export function InstallGuideDialog({ mtrl, open, onOpenChange, canManage, onChan
                     </Button>
                     <p className="min-w-0 flex-1 text-(length:--fs-11) text-muted-foreground" aria-live="polite">
                       {generating ? 'Συνθέτω τον οδηγό και φτιάχνω το PDF — περίπου 30-60 δευτερόλεπτα.'
-                        : !hasText ? 'Χρειάζεται τουλάχιστον μία ηχογράφηση με κείμενο.'
+                        : !hasText ? 'Χρειάζεται τουλάχιστον μία ηχογράφηση με κείμενο ή μία οδηγία από manual.'
                           : `${state.notes.filter((n) => n.transcript.trim()).length} κείμενα · ${usable} δείγματα με εικόνα`}
                     </p>
                   </div>

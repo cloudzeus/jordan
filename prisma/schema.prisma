@@ -2234,6 +2234,11 @@ model ItemInstallNote {
   durationSec Float?
   transcript  String   @default("")
   order       Int      @default(0)
+  // Οδηγία από επίσημο manual/τεχνικό φυλλάδιο: η πηγή και το αυτούσιο απόσπασμα που τη στηρίζει.
+  // Όταν είναι συμπληρωμένα, η οδηγία ΔΕΝ είναι λόγος του υπευθύνου — συμπληρώνει, δεν υπερισχύει.
+  sourceUrl   String?
+  sourceTitle String?
+  sourceQuote String?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

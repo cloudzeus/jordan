@@ -5,6 +5,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { guideProfile, profileLabel } from '../profile';
 import { buildGuidePrompt, extractJson, GuideParseError, parseGuide, sampleImages, type InstallGuide } from '../guide';
 import { renderGuidePdf, wrapText } from '../pdf';
+import { groundedFindings } from '../manual-core';
 
 describe('guideProfile', () => {
   it('η περιγραφή κερδίζει: κόλλα πλακιδίων = κόλλα, όχι πλακάκι', () => {
@@ -117,4 +118,32 @@ describe('renderGuidePdf', () => {
     expect(text).toContain('Δείγματα εγκατάστασης'); // το #3 δεν μπήκε σε βήμα
     expect(text).toMatch(/Σελίδα 1 \/ \d/);
   }, 30000);
+});
+
+describe('groundedFindings', () => {
+  const sources = [{ url: 'https://cemher.com/ficha.pdf', title: 'Ficha técnica — Cemher' }];
+  const ok = { topic: 'Θερμοκρασία', instruction: 'Δούλεψε στους 10-30 βαθμούς.', sourceUrl: 'https://cemher.com/ficha.pdf', evidence: 'between 10 °C and 30 °C' };
+
+  it('κρατά το εύρημα που στηρίζεται σε πηγή της αναζήτησης, με τον τίτλο της', () => {
+    const r = groundedFindings([ok], sources);
+    expect(r).toHaveLength(1);
+    expect(r[0].sourceTitle).toBe('Ficha técnica — Cemher');
+  });
+
+  it('πετά εύρημα με URL που δεν επέστρεψε η αναζήτηση — εφευρεμένη τεκμηρίωση', () => {
+    expect(groundedFindings([{ ...ok, sourceUrl: 'https://example.com/invented.pdf' }], sources)).toHaveLength(0);
+  });
+
+  it('πετά εύρημα χωρίς αυτούσιο απόσπασμα ή χωρίς οδηγία', () => {
+    expect(groundedFindings([{ ...ok, evidence: '  ' }, { ...ok, instruction: '' }], sources)).toHaveLength(0);
+  });
+
+  it('πετά μη-https πηγή (http, file, javascript)', () => {
+    const bad = ['http://cemher.com/ficha.pdf', 'file:///etc/passwd', 'javascript:alert(1)'];
+    expect(groundedFindings(bad.map((sourceUrl) => ({ ...ok, sourceUrl })), sources)).toHaveLength(0);
+  });
+
+  it('τηρεί το ανώτατο πλήθος', () => {
+    expect(groundedFindings(Array.from({ length: 30 }, () => ok), sources, 20)).toHaveLength(20);
+  });
 });

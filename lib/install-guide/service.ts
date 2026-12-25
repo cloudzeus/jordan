@@ -11,6 +11,7 @@ import { classificationOptions } from '@/lib/item-classifications';
 import { readSoftoneItem } from '@/lib/softone-sync/item-edit';
 import { ItemMediaError, toDTO, uploadItemMedia, type ItemMediaDTO } from '@/lib/item-media/service';
 import { audioFormatOf, composeGuide, transcribeInstallAudio } from './ai';
+import { searchManuals, type ManualFinding } from './manual-search';
 import { buildGuidePrompt, parseGuide, sampleImages, type InstallGuide } from './guide';
 import { renderGuidePdf } from './pdf';
 import { guideProfile, profileLabel, type GuideProfile } from './profile';
@@ -22,14 +23,17 @@ export const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // ~25 λεπτά opus — αρ
 
 export type InstallNoteDTO = {
   id: string; audioUrl: string | null; durationSec: number | null; transcript: string; createdAt: string;
+  /** Συμπληρωμένα μόνο όταν η οδηγία ήρθε από επίσημο manual: τότε δεν είναι λόγος του υπευθύνου. */
+  sourceUrl: string | null; sourceTitle: string | null; sourceQuote: string | null;
 };
 export type InstallGuideDTO = {
   id: string; content: InstallGuide; profile: string; profileLabel: string; category: string | null;
   model: string; pdfUrl: string | null; pdfMediaId: string | null; createdAt: string;
 };
 
-const noteDTO = (n: { id: string; audioUrl: string | null; durationSec: number | null; transcript: string; createdAt: Date }): InstallNoteDTO => ({
+const noteDTO = (n: { id: string; audioUrl: string | null; durationSec: number | null; transcript: string; createdAt: Date; sourceUrl?: string | null; sourceTitle?: string | null; sourceQuote?: string | null }): InstallNoteDTO => ({
   id: n.id, audioUrl: n.audioUrl, durationSec: n.durationSec, transcript: n.transcript, createdAt: n.createdAt.toISOString(),
+  sourceUrl: n.sourceUrl ?? null, sourceTitle: n.sourceTitle ?? null, sourceQuote: n.sourceQuote ?? null,
 });
 const guideDTO = (g: { id: string; content: unknown; profile: string; category: string | null; model: string; pdfUrl: string | null; pdfMediaId: string | null; createdAt: Date }): InstallGuideDTO => ({
   id: g.id, content: g.content as InstallGuide, profile: g.profile, profileLabel: profileLabel(g.profile), category: g.category,
@@ -138,6 +142,36 @@ export async function addTextNote(mtrl: number, transcript: string, userId: stri
   return noteDTO(n);
 }
 
+/**
+ * Αναζήτηση στα επίσημα εγχειρίδια του κατασκευαστή. ΔΕΝ αποθηκεύει τίποτα: ο χρήστης διαλέγει
+ * ποια ευρήματα κρατά (addManualNotes), ώστε μια λάθος ταυτοποίηση προϊόντος να μην μπει στον οδηγό.
+ */
+export async function searchItemManuals(mtrl: number, query: string, userId: string | null) {
+  const [ctx, attributes] = await Promise.all([itemContext(mtrl), listAttributes(mtrl).catch(() => [])]);
+  return searchManuals(
+    { mtrl, name: ctx.name, code: ctx.code, category: ctx.category, group: ctx.group, attributes },
+    query.trim() || `${ctx.name} οδηγίες εγκατάστασης`,
+    userId,
+  );
+}
+
+/** Τα ευρήματα που κράτησε ο χρήστης γίνονται σημειώσεις ΜΕ πηγή — ξεχωρίζουν από τα λόγια του υπευθύνου. */
+export async function addManualNotes(mtrl: number, findings: ManualFinding[], userId: string | null) {
+  const exists = await prisma.softoneItem.count({ where: { mtrl } });
+  if (!exists) throw new InstallGuideError('Το είδος δεν βρέθηκε στο μητρώο', 404);
+  const last = await prisma.itemInstallNote.aggregate({ where: { mtrl }, _max: { order: true } });
+  const start = (last._max.order ?? -1) + 1;
+  // Όλα μαζί ή τίποτα: μια αποτυχία στη μέση δεν αφήνει μισές οδηγίες στον οδηγό.
+  const rows = await prisma.$transaction(findings.map((f, i) => prisma.itemInstallNote.create({
+    data: {
+      mtrl, order: start + i, createdById: userId,
+      transcript: `${f.topic}: ${f.instruction}`.trim(),
+      sourceUrl: f.sourceUrl, sourceTitle: f.sourceTitle, sourceQuote: f.evidence,
+    },
+  })));
+  return rows.map(noteDTO);
+}
+
 export async function updateNoteText(mtrl: number, id: string, transcript: string) {
   await ownedNote(mtrl, id);
   return noteDTO(await prisma.itemInstallNote.update({ where: { id }, data: { transcript: transcript.trim() } }));
@@ -187,8 +221,13 @@ export async function generateInstallGuide(mtrl: number, user: { id: string | nu
     prisma.itemMedia.findMany({ where: { mtrl, isInstallSample: true, kind: { in: ['IMAGE', 'VIDEO'] } }, orderBy: [{ kind: 'asc' }, { order: 'asc' }, { createdAt: 'asc' }] }),
     listAttributes(mtrl).catch(() => []),
   ]);
-  const texts = notes.map((n) => n.transcript.trim()).filter(Boolean);
-  if (!texts.length) throw new InstallGuideError('Ηχογράφησε (ή γράψε) πρώτα τις οδηγίες εγκατάστασης.');
+  const spoken = notes.filter((n) => !n.sourceUrl);
+  const fromManual = notes.filter((n) => n.sourceUrl);
+  const texts = spoken.map((n) => n.transcript.trim()).filter(Boolean);
+  const manual = fromManual
+    .map((n) => ({ instruction: n.transcript.trim(), source: n.sourceTitle || n.sourceUrl || '', quote: (n.sourceQuote ?? '').trim() }))
+    .filter((m) => m.instruction);
+  if (!texts.length && !manual.length) throw new InstallGuideError('Ηχογράφησε (ή γράψε) πρώτα τις οδηγίες εγκατάστασης, ή πρόσθεσε οδηγίες από το manual.');
 
   // Λήψη + κανονικοποίηση σε JPEG· ένα δείγμα που δεν κατεβαίνει παραλείπεται (δεν ακυρώνει τον οδηγό).
   const candidates = sampleImages(sampleRows.map(toDTO));
@@ -197,7 +236,7 @@ export async function generateInstallGuide(mtrl: number, user: { id: string | nu
 
   const prompt = buildGuidePrompt({
     item: { code: ctx.code, name: ctx.name, isService: ctx.isService, category: ctx.category, group: ctx.group },
-    profile: ctx.profile, attributes, notes: texts, samples: samples.map((s) => ({ label: s.label })),
+    profile: ctx.profile, attributes, notes: texts, manual, samples: samples.map((s) => ({ label: s.label })),
   });
   const ai = await composeGuide(prompt, samples.map((s) => `data:image/jpeg;base64,${s.data.toString('base64')}`), { mtrl, userId: user.id });
   const content = parseGuide(ai.text, samples.length);
