@@ -30,7 +30,7 @@ export type CustomerContract = {
   id: string; ref: string; title: string; summary: string; customerText: string | null; stage: string; stageLabel: string; status: string; statusLabel: string;
   prjc: number | null; site: string | null; startDate: string | null; endDate: string | null; validUntil: string | null;
   vatRate: number; net: number; vat: number; total: number;
-  lines: { id: string; kind: string; name: string; code: string | null; qty: number; unit: string | null; unitPrice: number; discount: number; net: number; notes: string | null }[];
+  lines: { id: string; kind: string; name: string; code: string | null; qty: number; unit: string | null; unitPrice: number; discount: number; net: number; notes: string | null; taskId: string | null }[];
   milestones: { id: string; title: string; deliverables: string | null; dueDate: string | null; amount: number; status: string }[];
   documents: { id: string; title: string; version: number; createdAt: string; hasFile: boolean }[];
   acceptedAt: string | null;
@@ -44,7 +44,7 @@ async function load(trdr: number, id?: string): Promise<CustomerContract[]> {
     where: { trdr, status: { in: [...VISIBLE] }, ...(id ? { id } : {}) },
     orderBy: { updatedAt: 'desc' },
     include: {
-      lines: { orderBy: { sortOrder: 'asc' }, select: { optionGroup: true, option: true, inactive: true, id: true, kind: true, name: true, code: true, qty: true, unit: true, unitPrice: true, discount: true, notes: true } },
+      lines: { orderBy: { sortOrder: 'asc' }, select: { optionGroup: true, option: true, inactive: true, id: true, kind: true, name: true, code: true, qty: true, unit: true, unitPrice: true, discount: true, notes: true, taskId: true } },
       milestones: { where: { partyId: null }, orderBy: [{ sortOrder: 'asc' }, { dueDate: 'asc' }], select: { id: true, title: true, deliverables: true, dueDate: true, amount: true, status: true } },
       documents: { where: { audience: 'CUSTOMER' }, orderBy: { createdAt: 'desc' }, select: { id: true, stage: true, version: true, createdAt: true, fileId: true } },
     },

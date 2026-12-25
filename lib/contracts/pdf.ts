@@ -9,7 +9,13 @@ import { wrapText } from '@/lib/install-guide/pdf';
 import type { InstallGuide } from '@/lib/install-guide/guide';
 import { dayEl, eur, qtyEl, type ContractDoc } from './core';
 
-export type PdfLine = { kind: string; code: string | null; name: string; notes: string | null; qty: number; unit: string | null; unitPrice: number | null; discount: number; amount: number };
+export type PdfLine = {
+  kind: string; code: string | null; name: string; notes: string | null; qty: number; unit: string | null; unitPrice: number | null; discount: number; amount: number;
+  /** Χώρος · εργασία — οι γραμμές μπαίνουν σε ξεχωριστό πίνακα ανά εργασία. */
+  group?: string | null;
+  /** Μία γραμμή κάτω από την εργασία: παραδοτέα, διάστημα, καιρός. */
+  groupNote?: string | null;
+};
 export type PdfMilestone = { title: string; deliverables: string | null; dueDate: string | null; amount: number };
 export type ContractPdfData = {
   ref: string;
@@ -305,15 +311,33 @@ export async function renderContractPdf(d: ContractPdfData): Promise<Buffer> {
 
   // ── Πίνακας γραμμών ──
   w.section(party ? 'Πίνακας εργασιών & αμοιβής' : 'Υλικά & υπηρεσίες');
-  if (party) {
-    table(w, [{ label: '#', w: 4 }, { label: 'Εργασία / υλικό', w: 52 }, { label: 'Ποσότητα', w: 14, align: 'right' }, { label: 'Αμοιβή', w: 16, align: 'right' }],
-      d.lines.map((l, i) => ({ cells: [String(i + 1), l.name, `${qtyEl(l.qty)} ${l.unit ?? ''}`.trim(), eur(l.amount)], sub: [l.code, l.notes].filter(Boolean).join(' · ') || null })), 1);
-  } else {
-    table(w, [{ label: '#', w: 4 }, { label: 'Περιγραφή', w: 44 }, { label: 'Ποσότητα', w: 13, align: 'right' }, { label: 'Τιμή', w: 12, align: 'right' }, { label: 'Έκπτ.', w: 8, align: 'right' }, { label: 'Αξία', w: 14, align: 'right' }],
-      d.lines.map((l, i) => ({
-        cells: [String(i + 1), l.name, `${qtyEl(l.qty)} ${l.unit ?? ''}`.trim(), l.unitPrice == null ? '' : eur(l.unitPrice), l.discount ? `${qtyEl(l.discount)}%` : '', eur(l.amount)],
-        sub: [l.kind === 'SERVICE' ? 'Εργασία' : null, l.code, l.notes].filter(Boolean).join(' · ') || null,
-      })), 1);
+  // Ένας πίνακας ανά εργασία (χώρος · τι γίνεται), με τη σειρά που ήρθαν οι γραμμές· χωρίς
+  // ομάδες μένει ένας πίνακας, όπως πριν. Η αρίθμηση τρέχει σε όλο το έγγραφο.
+  const groups: { label: string | null; note: string | null; lines: PdfLine[] }[] = [];
+  for (const l of d.lines) {
+    const g = groups[groups.length - 1];
+    if (g && g.label === (l.group ?? null)) g.lines.push(l);
+    else groups.push({ label: l.group ?? null, note: l.groupNote ?? null, lines: [l] });
+  }
+  let n = 0;
+  for (const g of groups) {
+    // Οι γραμμές χωρίς εργασία παίρνουν κεφαλίδα μόνο όταν υπάρχουν και άλλες ομάδες.
+    const label = g.label ?? (groups.length > 1 ? 'Λοιπά' : null);
+    if (label) {
+      w.ensure(60);
+      w.para(label, { size: 10.4, font: w.B, gap: 2 });
+      if (g.note) w.para(g.note, { size: 9, color: C.muted });
+    }
+    if (party) {
+      table(w, [{ label: '#', w: 4 }, { label: 'Εργασία / υλικό', w: 52 }, { label: 'Ποσότητα', w: 14, align: 'right' }, { label: 'Αμοιβή', w: 16, align: 'right' }],
+        g.lines.map((l) => ({ cells: [String(++n), l.name, `${qtyEl(l.qty)} ${l.unit ?? ''}`.trim(), eur(l.amount)], sub: [l.code, l.notes].filter(Boolean).join(' · ') || null })), 1);
+    } else {
+      table(w, [{ label: '#', w: 4 }, { label: 'Περιγραφή', w: 44 }, { label: 'Ποσότητα', w: 13, align: 'right' }, { label: 'Τιμή', w: 12, align: 'right' }, { label: 'Έκπτ.', w: 8, align: 'right' }, { label: 'Αξία', w: 14, align: 'right' }],
+        g.lines.map((l) => ({
+          cells: [String(++n), l.name, `${qtyEl(l.qty)} ${l.unit ?? ''}`.trim(), l.unitPrice == null ? '' : eur(l.unitPrice), l.discount ? `${qtyEl(l.discount)}%` : '', eur(l.amount)],
+          sub: [l.kind === 'SERVICE' ? 'Εργασία' : null, l.code, l.notes].filter(Boolean).join(' · ') || null,
+        })), 1);
+    }
   }
   if ('fee' in d.totals) sums(w, [['Συνολική αμοιβή', eur(d.totals.fee), true]]);
   else sums(w, [['Καθαρή αξία', eur(d.totals.net)], [`ΦΠΑ ${qtyEl(d.totals.vatRate)}%`, eur(d.totals.vat)], ['Σύνολο', eur(d.totals.gross), true]]);

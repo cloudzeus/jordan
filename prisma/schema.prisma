@@ -3843,24 +3843,24 @@ model ContractArea {
 /// «Εργασία»: η απομονωμένη δουλειά μέσα σε έναν χώρο (στεγάνωση, μετά πλακάκι). Είναι ΤΑΥΤΟΧΡΟΝΑ
 /// η εργασία του χρονοδιαγράμματος — ένα αντικείμενο κρατά υλικά, συνεργείο, κόστος, διάρκεια και σειρά.
 model ContractTask {
-  id               String         @id @default(cuid())
+  id               String             @id @default(cuid())
   contractId       String
-  contract         Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contract         Contract           @relation(fields: [contractId], references: [id], onDelete: Cascade)
   name             String
   description      String?
-  durationValue    Float          @default(1)
-  durationUnit     String         @default("DAYS")
-  startDate        DateTime?      @db.Date
+  durationValue    Float              @default(1)
+  durationUnit     String             @default("DAYS")
+  startDate        DateTime?          @db.Date
   /// id άλλων ContractTask (finish-to-start)
-  dependsOn        String[]       @default([])
+  dependsOn        String[]           @default([])
   /// Χώρος της κάτοψης που αφορά (προαιρετικό)
   roomId           String?
   /// Ο χώρος εφαρμογής στον οποίο ανήκει η εργασία.
   areaId           String?
-  area             ContractArea?  @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  area             ContractArea?      @relation(fields: [areaId], references: [id], onDelete: SetNull)
   /// Το συνεργείο που την αναλαμβάνει. Η αποθήκευση το καθρεφτίζει στις γραμμές της (PDF συνεργείου).
   partyId          String?
-  party            ContractParty? @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  party            ContractParty?     @relation(fields: [partyId], references: [id], onDelete: SetNull)
   crewFee          Float?
   /// Το κύριο υλικό της εργασίας (πέτρα, πλακάκι, τσιμεντοκονία) και η συνταγή τοποθέτησής του.
   /// ΕΔΩ ζει η επιλογή υλικού, όχι στον χώρο: χώρος χωρίς κάτοψη δεν είχε πού να την κρατήσει.
@@ -3870,19 +3870,20 @@ model ContractTask {
   mtrlUnit         String?
   recipeId         String?
   /// Τι παραδίδεται, σε λίστα. Η κατάσταση «έγινε» ανήκει στο έργο, όχι στην προσφορά.
-  deliverables     String[]       @default([])
+  deliverables     String[]           @default([])
   /// Εξωτερική δουλειά που θέλει καλό καιρό — περνά στο χρονοδιάγραμμα και στο αίτημα συνεργείου.
-  weatherDependent Boolean        @default(false)
+  weatherDependent Boolean            @default(false)
   /// Το διάστημα που ΘΕΛΟΥΜΕ να γίνει· η διαθεσιμότητα έρχεται ως απάντηση στο RfpRecipient.
-  wantedFrom       DateTime?      @db.Date
-  wantedTo         DateTime?      @db.Date
-  customerVisible  Boolean        @default(true)
+  wantedFrom       DateTime?          @db.Date
+  wantedTo         DateTime?          @db.Date
+  customerVisible  Boolean            @default(true)
   /// Φωτογραφίες (EntityFile) — π.χ. από σημείωση της κάτοψης
-  photoFileIds     String[]       @default([])
-  sortOrder        Int            @default(0)
+  photoFileIds     String[]           @default([])
+  sortOrder        Int                @default(0)
   projectTaskId    String?
   lines            ContractLine[]
   rfps             Rfp[]
+  documents        ContractDocument[]
 
   @@index([contractId, sortOrder])
   @@index([areaId])
@@ -4259,6 +4260,9 @@ model ContractDocument {
   audience    String // CUSTOMER · PARTY
   partyId     String?
   party       ContractParty? @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  /// Έγγραφο ανάθεσης για ΜΙΑ εργασία: το συνεργείο παίρνει μόνο τη δική του δουλειά.
+  taskId      String?
+  task        ContractTask?  @relation(fields: [taskId], references: [id], onDelete: SetNull)
   stage       String // OFFER · CONTRACT (το στάδιο τη στιγμή της σύνταξης)
   version     Int            @default(1)
   /// Η έκδοση της προσφοράς (Contract.revision) από την οποία συντάχθηκε.
@@ -4271,7 +4275,7 @@ model ContractDocument {
   createdById String?
   createdAt   DateTime       @default(now())
 
-  @@index([contractId, audience, partyId])
+  @@index([contractId, audience, partyId, taskId])
 }
 
 // ── Συνταγές τοποθέτησης — ΔΙΚΑ ΜΑΣ δεδομένα (όχι SoftOne) ─────────────────────────────────────────

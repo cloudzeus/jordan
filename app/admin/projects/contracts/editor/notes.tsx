@@ -17,7 +17,7 @@ import type { NoteView } from '@/lib/contracts/notes';
 import { cn } from '@/lib/utils';
 import { addNoteAction, deleteNoteAction, linkNoteTaskAction, updateNoteAction } from '../actions';
 
-export type NoteTarget = { type: 'CONTRACT' | 'ROOM' | 'MILESTONE' | 'TASK' | 'LINE'; id: string | null; label: string };
+export type NoteTarget = { type: 'CONTRACT' | 'AREA' | 'ROOM' | 'MILESTONE' | 'TASK' | 'LINE'; id: string | null; label: string };
 type Ctx = {
   contractId: string | null;
   notes: NoteView[];

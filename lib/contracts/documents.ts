@@ -56,12 +56,20 @@ function withRooms(summary: string, fp: Awaited<ReturnType<typeof floorPlanForDo
   return [summary, '', `Χώροι κάτοψης «${fp.title}»:`, ...rows].join('\n').trim();
 }
 
-/** Νέα έκδοση εγγράφου για τον πελάτη (partyId = null) ή για ένα συνεργείο. */
-export async function generateDocument(contractId: string, partyId: string | null, user: User) {
+const elDay = (d: Date | null) => (d ? d.toISOString().slice(0, 10).split('-').reverse().join('/') : null);
+
+/**
+ * Νέα έκδοση εγγράφου για τον πελάτη (partyId = null) ή για ένα συνεργείο.
+ * Με `taskId` το έγγραφο του συνεργείου αφορά ΜΙΑ εργασία — αυτήν που του αναθέτουμε.
+ */
+export async function generateDocument(contractId: string, partyId: string | null, user: User, taskId: string | null = null) {
   const c = await prisma.contract.findUnique({
     where: { id: contractId },
     // Μόνο η επιλεγμένη επιλογή κάθε ομάδας εναλλακτικών (οι υπόλοιπες μπαίνουν χωριστά στο PDF πελάτη).
-    include: { lines: { where: { inactive: false }, orderBy: { sortOrder: 'asc' } }, parties: true, milestones: { orderBy: { sortOrder: 'asc' } } },
+    include: {
+      lines: { where: { inactive: false }, orderBy: { sortOrder: 'asc' } }, parties: true, milestones: { orderBy: { sortOrder: 'asc' } },
+      areas: { orderBy: { sortOrder: 'asc' } }, tasks: { orderBy: { sortOrder: 'asc' } },
+    },
   });
   if (!c) throw new ContractError('Η σύμβαση δεν βρέθηκε', 404);
   const party = partyId ? c.parties.find((p) => p.id === partyId) : null;
@@ -70,8 +78,29 @@ export async function generateDocument(contractId: string, partyId: string | nul
   if (!c.prjc && !c.trdr && !c.prospectId) throw new ContractError('Χωρίς πελάτη (SoftOne ή δυνητικό) ή έργο δεν υπάρχει φάκελος αρχείων για το PDF', 409);
 
   const audience = party ? 'PARTY' : 'CUSTOMER';
-  const lines = party ? c.lines.filter((l) => l.partyId === party.id) : c.lines;
-  if (party && !lines.length) throw new ContractError(`Δεν έχουν ανατεθεί γραμμές στο «${party.name}»`, 409);
+  const work = taskId ? c.tasks.find((t) => t.id === taskId) : null;
+  if (taskId && !work) throw new ContractError('Η εργασία δεν βρέθηκε', 404);
+  // Οι γραμμές μπαίνουν με τη σειρά των εργασιών (χώρος → εργασία → γραμμή)· όσες δεν ανήκουν
+  // σε εργασία πάνε στο τέλος, σε δική τους ομάδα.
+  const areaName = new Map(c.areas.map((a) => [a.id, a.name]));
+  const taskOrder = new Map(c.tasks.map((t, i) => [t.id, i]));
+  const groupOf = (l: { taskId: string | null }) => {
+    const t = l.taskId ? c.tasks.find((x) => x.id === l.taskId) : null;
+    if (!t) return { label: null as string | null, note: null as string | null };
+    const where = t.areaId ? areaName.get(t.areaId) ?? null : null;
+    const when = [elDay(t.wantedFrom), elDay(t.wantedTo)].filter(Boolean).join(' – ');
+    return {
+      label: where ? `${where} · ${t.name}` : t.name,
+      note: [t.deliverables.length ? `Παραδοτέα: ${t.deliverables.join(' · ')}` : null, when ? `Διάστημα: ${when}` : null, t.weatherDependent ? 'Θέλει καλό καιρό' : null]
+        .filter(Boolean).join(' · ') || null,
+    };
+  };
+  const sorted = [...c.lines].sort((a, b) =>
+    (taskOrder.get(a.taskId ?? '') ?? 1e9) - (taskOrder.get(b.taskId ?? '') ?? 1e9) || a.sortOrder - b.sortOrder);
+  const lines = party
+    ? sorted.filter((l) => l.partyId === party.id && (!work || l.taskId === work.id))
+    : sorted;
+  if (party && !lines.length) throw new ContractError(work ? `Δεν έχουν ανατεθεί γραμμές στο «${party.name}» για «${work.name}»` : `Δεν έχουν ανατεθεί γραμμές στο «${party.name}»`, 409);
   const milestones = c.milestones.filter((m) => (party ? m.partyId === party.id : !m.partyId));
 
   const [brand, trader, guides, partyTrader, floorPlan] = await Promise.all([
@@ -93,7 +122,7 @@ export async function generateDocument(contractId: string, partyId: string | nul
     company: { name: brand.name, legalName: brand.legalName, vat: brand.vat, address: brand.address },
     customer: { name: customerName, afm: trader?.afm },
     party: party ? { name: party.name, afm: party.afm, specialty: party.specialty, scope: party.scope } : null,
-    title: c.title, summary: withRooms(c.summary, floorPlan), site,
+    title: work ? `${c.title} — ${work.name}` : c.title, summary: work ? [work.name, work.description].filter(Boolean).join('\n') : withRooms(c.summary, floorPlan), site,
     startDate: c.startDate?.toISOString().slice(0, 10) ?? null, endDate: c.endDate?.toISOString().slice(0, 10) ?? null,
     validUntil: c.validUntil?.toISOString().slice(0, 10) ?? null,
     lines: lines.map((l) => ({ kind: l.kind, name: l.name, code: l.code, qty: l.qty, unit: l.unit, notes: l.notes })),
@@ -105,7 +134,7 @@ export async function generateDocument(contractId: string, partyId: string | nul
     guides: guides.map(toPromptGuide),
   }, { userId: user.id, contractId: c.id });
 
-  const prev = await prisma.contractDocument.findFirst({ where: { contractId: c.id, audience, partyId: party?.id ?? null }, orderBy: { version: 'desc' }, select: { version: true } });
+  const prev = await prisma.contractDocument.findFirst({ where: { contractId: c.id, audience, partyId: party?.id ?? null, taskId: work?.id ?? null }, orderBy: { version: 'desc' }, select: { version: true } });
   const version = (prev?.version ?? 0) + 1;
   const ref = contractRef(c.number);
   const addr = (a?: { address: string | null; zip: string | null; city: string | null } | null) => (a ? [a.address, [a.zip, a.city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null : null);
@@ -120,6 +149,7 @@ export async function generateDocument(contractId: string, partyId: string | nul
     lines: lines.map((l) => ({
       kind: l.kind, code: l.code, name: l.name, notes: l.notes, qty: l.qty, unit: l.unit,
       unitPrice: party ? null : l.unitPrice, discount: party ? 0 : l.discount, amount: party ? l.crewFee ?? 0 : lineNet(l),
+      ...groupOf(l),
     })),
     totals: party ? { fee } : { ...t, vatRate: c.vatRate },
     milestones: milestones.map((m) => ({ title: m.title, deliverables: m.deliverables, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, amount: m.amount })),
@@ -129,19 +159,19 @@ export async function generateDocument(contractId: string, partyId: string | nul
       .map((o) => ({ label: o.label, a: o.a.title, b: o.b.title, grossA: o.a.net * (1 + c.vatRate / 100), grossB: o.b.net * (1 + c.vatRate / 100), chosen: o.chosen })),
   };
   const pdf = await renderContractPdf(pdfData);
-  const fileName = pdfFileName(c.number, c.stage, audience, version, party?.name);
+  const fileName = pdfFileName(c.number, c.stage, audience, version, [party?.name, work?.name].filter(Boolean).join(' ') || null);
   const file = await uploadEntityFile({
     type: c.prjc ? 'PROJECT' : c.trdr ? 'TRADER' : 'PROSPECT', id: (c.prjc ?? c.trdr ?? c.prospectId)!, buffer: pdf, name: fileName, subfolder: SUBFOLDER,
-    notes: `${docTitle(c.stage, audience)} ${ref} · έκδοση ${version}${party ? ` · ${party.name}` : ''}`, user,
+    notes: `${docTitle(c.stage, audience)} ${ref} · έκδοση ${version}${party ? ` · ${party.name}` : ''}${work ? ` · ${work.name}` : ''}`, user,
   });
   const created = await prisma.contractDocument.create({
     data: {
-      contractId: c.id, audience, partyId: party?.id ?? null, stage: c.stage, version, revision: c.revision, content: doc as unknown as object, model,
+      contractId: c.id, audience, partyId: party?.id ?? null, taskId: work?.id ?? null, stage: c.stage, version, revision: c.revision, content: doc as unknown as object, model,
       fileId: file.id, fileName, createdById: user.id,
     },
   });
   // Το PDF αντιστοιχεί πάντα σε παγωμένη έκδοση: οι επόμενες αλλαγές της φόρμας πάνε σε νέα.
-  await freezeRevision(c.id, 'DOCUMENT', user.id, `${docTitle(c.stage, audience)} v${version}${party ? ` · ${party.name}` : ''}`)
+  await freezeRevision(c.id, 'DOCUMENT', user.id, `${docTitle(c.stage, audience)} v${version}${party ? ` · ${party.name}` : ''}${work ? ` · ${work.name}` : ''}`)
     .catch((e) => console.error('[contracts] freeze revision', e));
   return created;
 }

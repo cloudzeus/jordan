@@ -9,7 +9,8 @@ import { uploadEntityFile } from '@/lib/entity-files/service';
 import { ContractError } from './service';
 import { logContractEvent } from './history';
 
-export const NOTE_TARGETS = ['CONTRACT', 'ROOM', 'MILESTONE', 'TASK', 'LINE'] as const;
+// AREA: χώρος εφαρμογής (ContractArea) — ROOM: παλιός χώρος κάτοψης, διαβάζεται ακόμη.
+export const NOTE_TARGETS = ['CONTRACT', 'AREA', 'ROOM', 'MILESTONE', 'TASK', 'LINE'] as const;
 export const NOTE_KINDS = ['NOTE', 'INSTRUCTION', 'QUESTION', 'CHANGE'] as const;
 export type NoteKind = (typeof NOTE_KINDS)[number];
 export type NoteTarget = (typeof NOTE_TARGETS)[number];

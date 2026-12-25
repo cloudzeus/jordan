@@ -44,7 +44,7 @@ export default async function CustomerContractPage({ params }: { params: Promise
   if (!c) notFound();
   // Χρονοδιάγραμμα (ορατές εργασίες), χώροι της κάτοψης και σημειώσεις που μοιραζόμαστε με τον πελάτη.
   const [extra, notes, history] = await Promise.all([
-    prisma.contract.findUnique({ where: { id: c.id }, select: { floorPlanId: true, startDate: true, tasks: { orderBy: { sortOrder: 'asc' } } } }),
+    prisma.contract.findUnique({ where: { id: c.id }, select: { floorPlanId: true, startDate: true, tasks: { orderBy: { sortOrder: 'asc' } }, areas: { orderBy: { sortOrder: 'asc' } } } }),
     listNotes(c.id, { kind: 'CUSTOMER' }),
     contractHistory({ contractId: c.id }, 'CUSTOMER', { companyName: company.name, limit: 200 }),
   ]);
@@ -56,9 +56,29 @@ export default async function CustomerContractPage({ params }: { params: Promise
   const tasks = allTasks.filter((t) => t.customerVisible).map((t) => ({ id: t.id, name: t.name, ...sched.rows.get(t.id)! }));
   const span = tasks.length ? { from: tasks.reduce((a, t) => (t.start < a ? t.start : a), tasks[0].start), to: tasks.reduce((a, t) => (t.end > a ? t.end : a), tasks[0].end) } : null;
   const dayN = (d: string) => Date.parse(`${d}T00:00:00Z`) / 864e5;
+  // Χώροι εφαρμογής: πρώτα οι δικοί μας (υπάρχουν και χωρίς κάτοψη), μετά οι χώροι της κάτοψης.
+  const areas = extra?.areas ?? [];
+  const areaName = new Map(areas.map((a) => [a.id, a.name]));
+  // Οι γραμμές μπαίνουν κάτω από την εργασία τους, με τη σειρά των εργασιών· οι υπόλοιπες στο τέλος.
+  const taskOrder = new Map(allTasks.map((t, i) => [t.id, i]));
+  const workOf = (id: string | null) => allTasks.find((t) => t.id === id) ?? null;
+  const lineGroups: { key: string; label: string | null; note: string | null; lines: typeof c.lines }[] = [];
+  for (const l of [...c.lines].sort((a, b) => (taskOrder.get(a.taskId ?? '') ?? 1e9) - (taskOrder.get(b.taskId ?? '') ?? 1e9))) {
+    const t = workOf(l.taskId);
+    const key = t?.id ?? '';
+    const g = lineGroups[lineGroups.length - 1];
+    if (g && g.key === key) { g.lines.push(l); continue; }
+    const where = t?.areaId ? areaName.get(t.areaId) ?? null : null;
+    lineGroups.push({
+      key, lines: [l],
+      label: t ? (where ? `${where} · ${t.name}` : t.name) : null,
+      note: t?.deliverables.length ? `Παραδοτέα: ${t.deliverables.join(' · ')}` : null,
+    });
+  }
   const targets: PortalTarget[] = [
     { value: 'CONTRACT', label: 'Γενικά για το έργο' },
-    ...rooms.map((r) => ({ value: `ROOM:${r.id}`, label: `Χώρος: ${r.name}` })),
+    ...areas.map((a) => ({ value: `AREA:${a.id}`, label: `Χώρος: ${a.name}` })),
+    ...rooms.map((r) => ({ value: `ROOM:${r.id}`, label: `Χώρος κάτοψης: ${r.name}` })),
     ...c.lines.map((l) => ({ value: `LINE:${l.id}`, label: `Γραμμή: ${l.name}` })),
     ...c.milestones.filter((m) => m.id).map((m) => ({ value: `MILESTONE:${m.id}`, label: `Πληρωμή: ${m.title}` })),
     ...tasks.map((t) => ({ value: `TASK:${t.id}`, label: `Εργασία: ${t.name}` })),
@@ -117,8 +137,18 @@ export default async function CustomerContractPage({ params }: { params: Promise
                     <th className="py-2 text-right font-normal">Αξία</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {c.lines.map((l) => (
+                {lineGroups.map((g) => (
+                <tbody key={g.key || 'rest'}>
+                  {g.label && (
+                    <tr>
+                      <th colSpan={4} scope="colgroup" className="border-b border-(--s-line) pb-1 pt-6 text-left align-bottom">
+                        <span className="font-site block text-(length:--fs-16) font-medium">{g.label}</span>
+                        {g.note && <span className="block text-(length:--fs-12) text-(--s-mute)">{g.note}</span>}
+                        {canTalk && g.key && <AnnotateButton value={`TASK:${g.key}`} label={`Εργασία: ${g.label}`} name={g.label} />}
+                      </th>
+                    </tr>
+                  )}
+                  {g.lines.map((l) => (
                     <tr key={l.id} className="border-b border-(--s-line) align-top">
                       <td className="py-3 pr-4">
                         {l.name}
@@ -131,6 +161,7 @@ export default async function CustomerContractPage({ params }: { params: Promise
                     </tr>
                   ))}
                 </tbody>
+                ))}
                 <tfoot className="text-(length:--fs-14)">
                   <tr><td colSpan={3} className="pt-4 text-right text-(--s-mute)">Αξία χωρίς ΦΠΑ</td><td className="pt-4 text-right tabular-nums">{eur(c.net)}</td></tr>
                   <tr><td colSpan={3} className="pt-1 text-right text-(--s-mute)">ΦΠΑ {qty(c.vatRate)}%</td><td className="pt-1 text-right tabular-nums">{eur(c.vat)}</td></tr>

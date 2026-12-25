@@ -107,7 +107,7 @@ export async function getContract(id: string) {
       wantedFrom: ds(t.wantedFrom), wantedTo: ds(t.wantedTo),
     })),
     documents: c.documents.map((x) => ({
-      id: x.id, audience: x.audience as 'CUSTOMER' | 'PARTY', partyId: x.partyId, stage: x.stage, version: x.version, revision: x.revision, model: x.model,
+      id: x.id, audience: x.audience as 'CUSTOMER' | 'PARTY', partyId: x.partyId, taskId: x.taskId, stage: x.stage, version: x.version, revision: x.revision, model: x.model,
       fileId: x.fileId, fileName: x.fileName, size: x.fileId ? fileSize.get(x.fileId) ?? null : null,
       sends: (Array.isArray(x.sends) ? x.sends : []) as { to: string; at: string; by: string; result: string }[],
       createdAt: x.createdAt.toISOString(),

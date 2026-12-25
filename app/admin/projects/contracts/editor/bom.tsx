@@ -4,7 +4,7 @@
 // με εξαγωγή CSV. Οι αριθμοί βγαίνουν από τις ίδιες γραμμές με την προσφορά — καμία δεύτερη πηγή.
 import * as React from 'react';
 import { toast } from 'sonner';
-import { FiDownload, FiLayers, FiShoppingCart, FiCopy, FiMail, FiLoader } from 'react-icons/fi';
+import { FiDownload, FiFileText, FiLayers, FiShoppingCart, FiCopy, FiMail, FiLoader } from 'react-icons/fi';
 import { bomCsv, buildBom, type BomLine, type BomRoomRef } from '@/lib/contracts/bom-core';
 import type { StockInfo } from '@/lib/contracts/stock-core';
 import { stockLabel } from './stock';
@@ -24,8 +24,10 @@ const TONE = {
 } as const;
 const eur = (n: number) => n.toLocaleString('el-GR', { style: 'currency', currency: 'EUR' });
 
-export function BomSection({ lines, rooms, stock, loading, fileName }: {
+export function BomSection({ lines, rooms, stock, loading, fileName, contractId = null }: {
   lines: BomLine[]; rooms: BomRoomRef[]; stock: Record<number, StockInfo>; loading: boolean; fileName: string;
+  /** Αποθηκευμένη προσφορά: χωρίς αυτό δεν βγαίνει PDF παραγγελίας (δεν υπάρχει ακόμη αριθμός). */
+  contractId?: string | null;
 }) {
   const [view, setView] = React.useState<'items' | 'rooms'>('items');
   const [ordersOpen, setOrdersOpen] = React.useState(false);
@@ -87,7 +89,7 @@ export function BomSection({ lines, rooms, stock, loading, fileName }: {
           </button>
         </div>
       </div>
-      <SupplierOrdersDialog open={ordersOpen} onClose={() => setOrdersOpen(false)} items={toOrder} refLabel={fileName} loading={ordersLoading} sup={ordersSup} />
+      <SupplierOrdersDialog open={ordersOpen} onClose={() => setOrdersOpen(false)} items={toOrder} refLabel={fileName} loading={ordersLoading} sup={ordersSup} contractId={contractId} />
 
       {view === 'items' ? (
         bom.items.length === 0 ? <p className="text-(length:--fs-13) text-muted-foreground">Δεν υπάρχουν υλικά από το μητρώο ειδών.</p> : (
@@ -172,14 +174,33 @@ export function BomSection({ lines, rooms, stock, loading, fileName }: {
 }
 
 /** Είδη προς παραγγελία ανά προμηθευτή: αντιγραφή ή έτοιμο email. Δεν στέλνει email και δεν γράφει στο SoftOne. */
-function SupplierOrdersDialog({ open, onClose, items, refLabel, loading, sup }: {
+function SupplierOrdersDialog({ open, onClose, items, refLabel, loading, sup, contractId }: {
   open: boolean; onClose: () => void; items: OrderItem[]; refLabel: string;
   loading: boolean; sup: Map<number, { supplier: SupplierGroup['supplier']; lastCost: number | null }>;
+  contractId: string | null;
 }) {
   const groups = React.useMemo(() => groupBySupplier(
     items.map((i) => ({ ...i, lastCost: sup.get(i.mtrl)?.lastCost ?? null })),
     (mtrl) => sup.get(mtrl)?.supplier ?? null,
   ), [items, sup]);
+
+  // Το PDF το φτιάχνει ο server: ονόματα, κωδικοί και κόστη από τη βάση, όχι από τη φόρμα.
+  const [pdfBusy, setPdfBusy] = React.useState<string | null>(null);
+  const orderPdf = async (g: SupplierGroup) => {
+    if (!contractId) return;
+    const key = g.supplier ? `t${g.supplier.trdr}` : 'none';
+    setPdfBusy(key);
+    try {
+      const r = await fetch(`/api/admin/contracts/${contractId}/supplier-order`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trdr: g.supplier?.trdr ?? null, items: g.lines.map((l) => ({ mtrl: l.mtrl, qty: l.qty })) }),
+      });
+      if (!r.ok) { toast.error('Το PDF της παραγγελίας απέτυχε'); return; }
+      const url = URL.createObjectURL(await r.blob());
+      window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } finally { setPdfBusy(null); }
+  };
 
   const copy = async (g: SupplierGroup) => {
     try { await navigator.clipboard.writeText(orderText(g, refLabel)); toast.success('Αντιγράφηκε'); }
@@ -207,6 +228,11 @@ function SupplierOrdersDialog({ open, onClose, items, refLabel, loading, sup }: 
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => void copy(g)}><FiCopy className="size-3.5" aria-hidden />Αντιγραφή</Button>
+                  {contractId && (
+                    <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={pdfBusy !== null} onClick={() => void orderPdf(g)}>
+                      {pdfBusy === (g.supplier ? `t${g.supplier.trdr}` : 'none') ? <FiLoader className="size-3.5 animate-spin" aria-hidden /> : <FiFileText className="size-3.5" aria-hidden />}PDF
+                    </Button>
+                  )}
                   {g.supplier?.email && <a href={orderMailto(g, refLabel)} className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-(length:--fs-12) font-medium text-primary-foreground hover:bg-primary/90"><FiMail className="size-3.5" aria-hidden />Email</a>}
                 </div>
               </header>

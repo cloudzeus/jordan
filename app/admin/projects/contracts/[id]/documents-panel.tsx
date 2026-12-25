@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { useFilePreview, entityPreview } from '@/components/admin/file-preview';
-import { crewTotal, docTitle, eur } from '@/lib/contracts/core';
+import { docTitle, eur } from '@/lib/contracts/core';
 import type { ContractView } from '@/lib/contracts/service';
 import { sendDocumentAction } from '../actions';
 
@@ -36,16 +36,35 @@ export function DocumentsPanel({ contract: c, canManage }: { contract: ContractV
   const [send, setSend] = React.useState<Doc | null>(null);
   const pv = useFilePreview();
 
+  // Ένα έγγραφο ανά ΕΡΓΑΣΙΑ του συνεργείου: το συνεργείο υπογράφει για τη δουλειά που του δίνουμε,
+  // όχι για όλη τη σύμβαση. Όταν ένα συνεργείο έχει γραμμές χωρίς εργασία, παίρνει και μία κάρτα γι' αυτές.
+  const areaName = new Map(c.areas.map((a) => [a.key, a.name]));
+  const workLabel = (key: string) => {
+    const t = c.tasks.find((x) => x.key === key);
+    if (!t) return 'Λοιπές γραμμές';
+    const where = t.areaKey ? areaName.get(t.areaKey) : null;
+    return where ? `${t.name || 'Εργασία'} · ${where}` : (t.name || 'Εργασία');
+  };
   const targets = [
-    { key: 'customer', partyId: null as string | null, title: docTitle(c.stage, 'CUSTOMER'), who: c.customer?.name ?? c.customerName ?? 'Πελάτης', amount: c.totals.gross, ok: c.lines.length > 0 },
-    ...c.parties.map((p) => ({ key: p.key, partyId: p.key as string | null, title: 'Σύμβαση ανάθεσης εργασιών', who: p.name, amount: crewTotal(c.lines.map((l) => ({ ...l, partyId: l.partyKey })), p.key), ok: c.lines.some((l) => l.partyKey === p.key) })),
+    { key: 'customer', partyId: null as string | null, taskId: null as string | null, title: docTitle(c.stage, 'CUSTOMER'), who: c.customer?.name ?? c.customerName ?? 'Πελάτης', amount: c.totals.gross, ok: c.lines.length > 0 },
+    ...c.parties.flatMap((p) => {
+      const mine = c.lines.filter((l) => l.partyKey === p.key);
+      const keys = [...new Set(mine.map((l) => l.taskKey ?? ''))];
+      return (keys.length ? keys : ['']).map((k) => ({
+        key: `${p.key}:${k}`, partyId: p.key as string | null, taskId: (k || null) as string | null,
+        title: k ? `Ανάθεση εργασίας — ${workLabel(k)}` : 'Σύμβαση ανάθεσης εργασιών',
+        who: p.name,
+        amount: mine.filter((l) => (k ? l.taskKey === k : true)).reduce((a, l) => a + (l.crewFee ?? 0), 0),
+        ok: mine.some((l) => (k ? l.taskKey === k : true)),
+      }));
+    }),
   ];
 
-  const generate = async (partyId: string | null, key: string) => {
+  const generate = async (partyId: string | null, key: string, taskId: string | null = null) => {
     setBusy(key);
     const tid = toast.loading('Το AI συντάσσει το έγγραφο… (έως 1–2 λεπτά)');
     try {
-      const r = await fetch(`/api/admin/contracts/${c.id}/documents`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partyId }) });
+      const r = await fetch(`/api/admin/contracts/${c.id}/documents`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partyId, taskId }) });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) { toast.error(b.message ?? 'Η σύνταξη απέτυχε', { id: tid }); return; }
       toast.success('Έτοιμο — το PDF μπήκε στα αρχεία', { id: tid });
@@ -60,12 +79,12 @@ export function DocumentsPanel({ contract: c, canManage }: { contract: ContractV
       <header className="flex items-center justify-between gap-2 border-b border-border bg-emerald-50/70 px-4 py-2.5">
         <div>
           <h2 className="flex items-center gap-2.5 text-(length:--fs-14) font-semibold"><span className="inline-flex size-7 items-center justify-center rounded-md bg-emerald-600 text-white shadow-xs"><FiFileText className="size-3.5" /></span> Έγγραφα</h2>
-          <p className="text-(length:--fs-12) text-muted-foreground">Προσφορά/σύμβαση πελάτη και μία σύμβαση για κάθε συνεργείο — PDF στα αρχεία {c.prjc ? 'του έργου' : 'του πελάτη (μέχρι να συνδεθεί έργο)'}</p>
+          <p className="text-(length:--fs-12) text-muted-foreground">Προσφορά/σύμβαση πελάτη και μία ανάθεση ανά εργασία συνεργείου — PDF στα αρχεία {c.prjc ? 'του έργου' : 'του πελάτη (μέχρι να συνδεθεί έργο)'}</p>
         </div>
       </header>
       <ul className="divide-y divide-border">
         {targets.map((t) => {
-          const docs = c.documents.filter((d) => (t.partyId ? d.partyId === t.partyId : d.audience === 'CUSTOMER'));
+          const docs = c.documents.filter((d) => (t.partyId ? d.partyId === t.partyId && (d.taskId ?? null) === t.taskId : d.audience === 'CUSTOMER'));
           const last = docs[0];
           const sent = last?.sends.filter((s) => s.result === 'sent') ?? [];
           // Προεπισκόπηση μέσα στον επεξεργαστή (iframe σε modal) — τελευταία έκδοση + προηγούμενες με βέλη.
@@ -84,7 +103,7 @@ export function DocumentsPanel({ contract: c, canManage }: { contract: ContractV
                 <button type="button" onClick={() => pv.open(previews, 0)} className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 text-(length:--fs-12) hover:bg-muted"><FiEye className="size-3.5" />Προβολή</button>
               )}
               {canManage && (
-                <Button size="sm" variant={last ? 'secondary' : 'default'} disabled={!!busy || !t.ok} onClick={() => generate(t.partyId, t.key)} className="gap-1.5" title={!t.ok ? 'Δεν υπάρχουν γραμμές για αυτό το έγγραφο' : undefined}>
+                <Button size="sm" variant={last ? 'secondary' : 'default'} disabled={!!busy || !t.ok} onClick={() => generate(t.partyId, t.key, t.taskId)} className="gap-1.5" title={!t.ok ? 'Δεν υπάρχουν γραμμές για αυτό το έγγραφο' : undefined}>
                   {busy === t.key ? <FiLoader className="size-3.5 animate-spin" /> : last ? <FiRefreshCw className="size-3.5" /> : <FiZap className="size-3.5" />}
                   {last ? 'Νέο PDF' : 'Σύνταξη με AI'}
                 </Button>

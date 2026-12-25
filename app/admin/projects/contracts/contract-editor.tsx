@@ -1013,7 +1013,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               ))}
             </div>
             {matTab === 'bom'
-              ? <BomSection lines={bomLines} rooms={s.rooms} stock={stock.stock} loading={stock.loading} fileName={s.title.trim() || 'προσφορά'} />
+              ? <BomSection lines={bomLines} rooms={s.rooms} stock={stock.stock} loading={stock.loading} fileName={s.title.trim() || "προσφορά"} contractId={initial?.id ?? null} />
               : <StockCard embedded needs={stock.needs} loading={stock.loading} />}
           </Section>
         )}
