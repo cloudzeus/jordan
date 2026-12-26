@@ -40,12 +40,14 @@ describe('σειρά εκτός μητρώου — από το πρόθεμα τ
     ['ΑΑΛΧ000001', 'credit'],
     ['ΠΑΡ0000009', 'order'],
     ['ΔΑ00000012', 'movement'],
+    // ΠΕΛ: μετατροπή απόδειξης λιανικής — ίδιο ποσό, δεν ξαναχρεώνει.
+    ['ΠΕΛ0000001', 'movement'],
   ])('%s → %s', (fincode, kind) => {
     expect(classifyByFincode(fincode)).toBe(kind);
   });
 
   it('άγνωστο πρόθεμα δεν μαντεύεται', () => {
-    expect(classifyByFincode('ΠΕΛ000003')).toBeNull();
+    expect(classifyByFincode('ΞΞΞ000003')).toBeNull();
     expect(classifyByFincode('')).toBeNull();
     expect(classifyByFincode(null)).toBeNull();
   });

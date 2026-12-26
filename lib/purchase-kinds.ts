@@ -49,7 +49,11 @@ export function classifyByFincode(fincode: string | null | undefined): PurchaseK
   if (/^(ΤΙΜ|ΤΔΑ|ΤΠΥ|ΤΛΠ|ΑΛΠ|ΑΠΥ|ΑΠΛ)/.test(pfx)) return 'invoice';
   if (/^(ΠΑΡ|ΠΡΓ)/.test(pfx)) return 'order';
   if (/^(ΠΡΟΣ|ΠΡΦ)/.test(pfx)) return 'quote';
-  if (/^(ΔΑ|ΔΠ|ΣΠΔ|ΔΕΛ)/.test(pfx)) return 'movement';
+  /*
+   * ΠΕΛ: παραστατικό που φτιάχνεται ΑΠΟ απόδειξη λιανικής (η γραμμή του δείχνει στο ΑΛΠ) με το
+   * ίδιο ακριβώς ποσό. Αν μετρηθεί κι αυτό ως τιμολόγιο, ο πελάτης χρεώνεται δύο φορές.
+   */
+  if (/^(ΔΑ|ΔΠ|ΣΠΔ|ΔΕΛ|ΠΕΛ)/.test(pfx)) return 'movement';
   return null;
 }
 

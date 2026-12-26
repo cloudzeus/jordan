@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { FiArchive, FiAlertTriangle, FiPackage, FiDollarSign, FiDownload } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
+import { ReportTile as Tile, TONE } from '@/components/admin/report-tile';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { WarehouseReport as Report } from '@/lib/reports/warehouse-core';
 
@@ -10,25 +11,9 @@ const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' 
 const eur0 = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 const qtyFmt = new Intl.NumberFormat('el-GR', { maximumFractionDigits: 3 });
 const DASH = <span className="text-muted-foreground/40">—</span>;
-const TONE = { bad: '#BE123C', warn: '#B45309', good: '#047857', info: '#0369A1' } as const;
 const TD = 'px-1.5 sm:px-2 py-1.5 text-(length:--fs-12) align-middle';
 const NUM = 'text-right tabular-nums whitespace-nowrap';
 const TH = 'px-1.5 sm:px-2 py-1 text-left text-(length:--fs-10) font-semibold uppercase tracking-wide text-muted-foreground';
-
-function Tile({ icon, label, value, hint, tone }: {
-  icon: React.ReactNode; label: string; value: string; hint?: string; tone?: string;
-}) {
-  return (
-    <div className="rounded-md border bg-card px-2.5 py-2">
-      <div className="flex items-center gap-1.5 text-(length:--fs-10) font-semibold uppercase tracking-wide text-muted-foreground">
-        <span className="shrink-0" style={{ color: tone }}>{icon}</span>
-        {label}
-      </div>
-      <div className="mt-0.5 text-(length:--fs-16) font-semibold tabular-nums" style={{ color: tone }}>{value}</div>
-      {hint ? <div className="text-(length:--fs-10) text-muted-foreground">{hint}</div> : null}
-    </div>
-  );
-}
 
 /**
  * «Αποθήκη»: τι κάθεται στα ράφια, σε ποσότητα και σε αξία κόστους. Ο χρήστης βλέπει πρώτα τι
