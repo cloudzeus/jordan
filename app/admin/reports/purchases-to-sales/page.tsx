@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/admin/page-header';
 import { purchaseToSalesReport } from '@/lib/reports/purchase-to-sales';
 import { getSetting } from '@/lib/settings';
 import { PurchaseToSalesReport } from '@/components/admin/purchase-to-sales-report';
+import { ReportExportLink } from '@/components/admin/report-export-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +45,7 @@ export default async function PurchasesToSalesReportPage({
           + (totals.suggestedValue > 0 ? ` · ${eur.format(totals.suggestedValue)} προς τιμολόγηση` : '')
           + (when ? ` · στοιχεία ${when}` : ' · ο καθρέφτης δεν έχει συγχρονιστεί ακόμη')
         }
+        actions={<ReportExportLink href={`/api/admin/reports/purchases-to-sales/export${year ? `?year=${year}` : ''}`} />}
         helpAnchor="purchases-to-sales"
       />
       <PurchaseToSalesReport report={report} grouping={grouping !== false} />

@@ -1,7 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
-import { classifyPurchase, creditReturnsGoods, purchaseSeriesMap, type PurchaseKind } from '@/lib/purchase-kinds';
+import { classifyByFincode, classifyPurchase, creditReturnsGoods, purchaseSeriesMap, type PurchaseKind } from '@/lib/purchase-kinds';
 import {
   daysSince, QTY_EPS,
   type PendingDelivery, type PendingGroup, type PendingInvoicingReport, type PendingLine,
@@ -56,9 +56,12 @@ export async function pendingInvoicingReport(now = Date.now()): Promise<PendingI
   });
 
   const saleSeriesName = new Map(saleSeries.map((s) => [s.code, s.name]));
-  const kindOf = (h: { sosource: number; series: string }): PurchaseKind => (h.sosource === SALES
-    ? classifyPurchase(saleSeriesName.get(h.series))
-    : purchaseSeries.get(h.series)?.kind ?? 'movement');
+  const kindOf = (h: { sosource: number; series: string; fincode?: string }): PurchaseKind => {
+    const name = h.sosource === SALES ? saleSeriesName.get(h.series) : purchaseSeries.get(h.series)?.section;
+    // Σειρά εκτός μητρώου: το πρόθεμα του αριθμού λέει τι είναι.
+    if (name == null) return classifyByFincode(h.fincode) ?? 'movement';
+    return h.sosource === SALES ? classifyPurchase(name) : purchaseSeries.get(h.series)?.kind ?? 'movement';
+  };
   const sectionOf = (h: { sosource: number; series: string }) => (h.sosource === SALES
     ? saleSeriesName.get(h.series) ?? null
     : purchaseSeries.get(h.series)?.section ?? null);

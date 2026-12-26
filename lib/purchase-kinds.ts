@@ -32,6 +32,27 @@ export function classifyPurchase(section: string | null | undefined): PurchaseKi
   return 'movement';
 }
 
+/**
+ * Παλιές σειρές που ΔΕΝ υπάρχουν πια στο μητρώο σειρών (το SoftOne κρατά μόνο τις ενεργές), αλλά τα
+ * παραστατικά τους ζουν και χρεώνουν. Χωρίς αυτό ένα ΤΙΜ0000044 των 167.610 € μετριόταν ως απλή
+ * διακίνηση: ο πελάτης έβγαινε «πλήρωσε χωρίς τιμολόγιο» ενώ το τιμολόγιο υπήρχε.
+ *
+ * Κρίνουμε από το πρόθεμα του αριθμού: ΤΙΜ/ΤΔΑ/ΤΠΥ/ΑΛΠ/ΑΠΥ τιμολόγια, ΠΤ/ΠΙΣ πιστωτικά, και τα
+ * ακυρωτικά (Α + πρόθεμα τιμολογίου) μετράνε αρνητικά.
+ */
+export function classifyByFincode(fincode: string | null | undefined): PurchaseKind | null {
+  const pfx = (fincode ?? '').toLocaleUpperCase('el').replace(/[^Α-ΩA-Z]/g, '');
+  if (!pfx) return null;
+  // Πρώτα τα ακυρωτικά, αλλιώς το «ΑΤΙΜ» διαβάζεται ως «Α» + τιμολόγιο.
+  if (/^(ΑΚ|ΑΤΙΜ|ΑΤΔΑ|ΑΤΠΥ|ΑΑΛ)/.test(pfx)) return 'credit';
+  if (/^(ΠΤ|ΠΙΣ)/.test(pfx)) return 'credit';
+  if (/^(ΤΙΜ|ΤΔΑ|ΤΠΥ|ΤΛΠ|ΑΛΠ|ΑΠΥ|ΑΠΛ)/.test(pfx)) return 'invoice';
+  if (/^(ΠΑΡ|ΠΡΓ)/.test(pfx)) return 'order';
+  if (/^(ΠΡΟΣ|ΠΡΦ)/.test(pfx)) return 'quote';
+  if (/^(ΔΑ|ΔΠ|ΣΠΔ|ΔΕΛ)/.test(pfx)) return 'movement';
+  return null;
+}
+
 /** Πιστωτικό ΜΕ επιστροφή υλικού (ΔΑ) αφαιρεί και ποσότητα· πιστωτικό έκπτωσης μόνο αξία. */
 export const creditReturnsGoods = (section: string | null | undefined) => /δα\b|δ\.?\s?α\.?|αποστολ|επιστροφ/i.test(section ?? '');
 

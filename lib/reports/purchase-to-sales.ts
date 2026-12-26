@@ -5,7 +5,7 @@ import {
   buildFamilies, pickPrimary, proposeFactor,
   type FamilyMember, type ItemFamily, type MergedFamily,
 } from './item-families-core';
-import { classifyPurchase, creditReturnsGoods, purchaseSeriesMap, PURCHASE_KIND_LABEL, type PurchaseKind } from '@/lib/purchase-kinds';
+import { classifyByFincode, classifyPurchase, creditReturnsGoods, purchaseSeriesMap, PURCHASE_KIND_LABEL, type PurchaseKind } from '@/lib/purchase-kinds';
 import {
   LINES_PER_ITEM, soldStateOf, totalsOf,
   type PendingSplit, type ProjectRemainder, type ResolutionKind, type PurchaseToSalesReport, type PurchaseToSalesRow, type ReportLine,
@@ -98,7 +98,9 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   const saleKind = new Map(saleSeries.map((s) => [s.code, { kind: classifyPurchase(s.name), name: s.name, section: s.section ?? s.name }]));
   const seriesInfo = (h: Head) => {
     const row = h.sosource === PURCHASES ? purchaseSeries.get(h.series) : saleKind.get(h.series);
-    return { kind: (row?.kind ?? 'movement') as PurchaseKind, name: row?.name ?? null, section: row?.section ?? row?.name ?? null };
+    // Παλιά σειρά εκτός μητρώου: κρίνε από το πρόθεμα του αριθμού, αλλιώς χάνονται τιμολόγια.
+    const kind = row?.kind ?? classifyByFincode(h.fincode) ?? 'movement';
+    return { kind: kind as PurchaseKind, name: row?.name ?? null, section: row?.section ?? row?.name ?? null };
   };
 
   /** Τιμή τελευταίας πώλησης ανά είδος — ΟΛΗ η χρήση, ανεξάρτητα από το φίλτρο έτους. */

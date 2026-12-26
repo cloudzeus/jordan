@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/admin/page-header';
 import { pendingInvoicingReport } from '@/lib/reports/pending-invoicing';
 import { totalsOf } from '@/lib/reports/pending-invoicing-core';
 import { PendingInvoicingReport } from '@/components/admin/pending-invoicing-report';
+import { ReportExportLink } from '@/components/admin/report-export-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,7 @@ export default async function PendingInvoicingReportPage() {
           + (totals.withoutProject > 0 ? ` · ${totals.withoutProject} χωρίς έργο` : '')
           + (when ? ` · στοιχεία ${when}` : ' · ο καθρέφτης δεν έχει συγχρονιστεί ακόμη')
         }
+        actions={<ReportExportLink href="/api/admin/reports/pending-invoicing/export" />}
         helpAnchor="pending-invoicing"
       />
       <PendingInvoicingReport report={report} />

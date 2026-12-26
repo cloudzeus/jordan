@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FiMail, FiUserCheck,
   FiGrid, FiUsers, FiShield, FiKey, FiImage, FiChevronDown, FiList, FiTag, FiMaximize2, FiTrendingDown, FiShoppingCart,
-  FiActivity, FiSettings, FiFileText, FiInbox, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiBox, FiTool, FiFolder, FiAlertCircle, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMenu, FiX, FiFilePlus, FiClock, FiBarChart2,
+  FiActivity, FiSettings, FiFileText, FiInbox, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiBox, FiTool, FiFolder, FiAlertCircle, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMenu, FiX, FiFilePlus, FiClock, FiBarChart2, FiArchive, FiAlertTriangle,
 } from 'react-icons/fi';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { AirJordanIcon } from '@/components/assistant/air-jordan-icon';
@@ -102,6 +102,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/admin/reports/purchases-to-sales', label: 'Αγορές → Πωλήσεις', icon: FiBarChart2, permissions: ['metadata.read'] },
       { href: '/admin/reports/pending-invoicing', label: 'Προς τιμολόγηση', icon: FiFileText, permissions: ['metadata.read'] },
+      { href: '/admin/reports/warehouse', label: 'Αποθήκη', icon: FiArchive, permissions: ['metadata.read'] },
+      { href: '/admin/reports/overpayments', label: 'Πλήρωσαν παραπάνω', icon: FiAlertTriangle, permissions: ['metadata.read'] },
     ],
   },
   {

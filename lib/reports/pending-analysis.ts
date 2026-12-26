@@ -1,6 +1,6 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
-import { classifyPurchase, purchaseSeriesMap } from '@/lib/purchase-kinds';
+import { classifyByFincode, classifyPurchase, purchaseSeriesMap } from '@/lib/purchase-kinds';
 import { findDiscrepancies, judge, type AnalysisDoc, type PendingAnalysis } from './pending-analysis-core';
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -41,13 +41,14 @@ export async function pendingAnalysis(
   const headById = new Map(heads.map((h) => [h.findoc, h]));
   const seriesOf = new Map(series.map((s) => [`${s.sosource}:${s.code}`, s]));
   /** Ίδια κατάταξη με την αναφορά: αγορές από το μητρώο τύπων, πωλήσεις από τις σειρές. */
-  const kindOf = (sosource: number, code: string) => {
+  const kindOf = (sosource: number, code: string, fincode?: string) => {
     if (sosource === PURCHASES) {
       const r = purchaseSeries.get(code);
-      return { kind: r?.kind ?? ('movement' as const), name: r?.name ?? null };
+      return { kind: r?.kind ?? classifyByFincode(fincode) ?? ('movement' as const), name: r?.name ?? null };
     }
     const r = seriesOf.get(`${sosource}:${code}`);
-    return { kind: classifyPurchase(r?.name), name: r?.name ?? null };
+    // Σειρά εκτός μητρώου (παλιά χρήση): κρίνε από το πρόθεμα του αριθμού.
+    return { kind: r ? classifyPurchase(r.name) : classifyByFincode(fincode) ?? ('movement' as const), name: r?.name ?? null };
   };
   // Ο πελάτης του έργου μπαίνει κι αυτός: στις εισπράξεις η κεφαλή κρατά τον χρηματικό λογαριασμό.
   const traderIds = [...new Set([...heads.map((h) => h.trdr), project?.trdr].filter((n): n is number => n != null))];
@@ -68,7 +69,7 @@ export async function pendingAnalysis(
   for (const l of lines) {
     const h = headById.get(l.findoc);
     if (!h || h.isCancel !== 0) continue;
-    const info = kindOf(h.sosource, h.series);
+    const info = kindOf(h.sosource, h.series, h.fincode);
     const kind = info.kind;
     const linePrjc = l.prjc ?? h.prjc ?? null;
     const sameProject = prjc != null && linePrjc === prjc;
@@ -147,10 +148,10 @@ export async function pendingAnalysis(
   if (owner != null) {
     const salesHeads = await prisma.softoneFindoc.findMany({
       where: { sosource: SALES, trdr: owner, isCancel: 0 },
-      select: { series: true, total: true },
+      select: { series: true, fincode: true, total: true },
     });
     for (const h of salesHeads) {
-      const k = kindOf(SALES, h.series).kind;
+      const k = kindOf(SALES, h.series, h.fincode).kind;
       if (k === 'invoice') charged += h.total;
       else if (k === 'credit') charged -= h.total;
     }
