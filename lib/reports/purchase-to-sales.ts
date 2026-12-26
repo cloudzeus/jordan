@@ -5,7 +5,7 @@ import { buildFamilies, pickPrimary, proposeFactor, type ItemFamily } from './it
 import { classifyPurchase, creditReturnsGoods, purchaseSeriesMap, PURCHASE_KIND_LABEL, type PurchaseKind } from '@/lib/purchase-kinds';
 import {
   LINES_PER_ITEM, soldStateOf, totalsOf,
-  type ProjectRemainder, type PurchaseToSalesReport, type PurchaseToSalesRow, type ReportLine,
+  type PendingSplit, type ProjectRemainder, type PurchaseToSalesReport, type PurchaseToSalesRow, type ReportLine,
 } from './purchase-to-sales-core';
 import type { PriceSource } from './pending-invoicing-core';
 
@@ -65,10 +65,10 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   });
 
   const mtrls = [...new Set(lines.map((l) => l.mtrl).filter((n): n is number => n != null && n > 0))];
-  const [items, traders, projects, units, contractLines, sameAs, stock] = await Promise.all([
+  const [items, traders, projects, units, contractLines, sameAs, splitRows, stock] = await Promise.all([
     prisma.softoneItem.findMany({ where: { mtrl: { in: mtrls } }, select: { mtrl: true, code: true, name: true, unit1: true, price: true } }),
-    prisma.softoneTrader.findMany({ select: { trdr: true, name: true } }),
-    prisma.softoneProject.findMany({ select: { prjc: true, code: true, name: true } }),
+    prisma.softoneTrader.findMany({ select: { trdr: true, name: true, sodtype: true } }),
+    prisma.softoneProject.findMany({ select: { prjc: true, code: true, name: true, trdr: true } }),
     prisma.softoneUnit.findMany({ select: { code: true, shortcut: true } }),
     prisma.contractLine.findMany({
       where: { mtrl: { not: null }, inactive: false, contract: { prjc: { not: null }, status: { notIn: ['CANCELLED'] } } },
@@ -76,6 +76,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
     }),
     // Ποιους κωδικούς έχει επιβεβαιώσει ο χρήστης ως το ίδιο προϊόν.
     prisma.itemSameAs.findMany({ select: { mtrl: true, groupKey: true, retired: true, qtyFactor: true } }),
+    prisma.pendingInvoiceSplit.findMany({ orderBy: { createdAt: 'asc' } }),
     // Απόθεμα όλων των αποθηκών. ΜΟΝΟ ΘΕΤΙΚΟ μετράει: αρνητικό υπόλοιπο σημαίνει ότι το SoftOne
     // έχει χρεώσει περισσότερα απ' όσα παρέλαβε, όχι ότι χρωστάμε κι άλλη τιμολόγηση.
     prisma.softoneStock.groupBy({ by: ['mtrl'], _sum: { qty: true } }),
@@ -85,6 +86,8 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   // Το `unit1` του είδους είναι ο ΚΩΔΙΚΟΣ της μονάδας (MTRUNIT) — η σύντμηση («τεμ.», «m²») ζει εδώ.
   const unitShortcut = new Map(units.map((u) => [String(u.code), u.shortcut]));
   const traderName = new Map(traders.map((t) => [t.trdr, t.name]));
+  /** Ποιανού πελάτη είναι κάθε έργο — για να πιστωθούν τα τιμολόγια που δεν έχουν έργο πάνω τους. */
+  const projectOwner = new Map(projects.filter((p) => p.trdr != null).map((p) => [p.prjc, p.trdr!]));
   const projectName = new Map(projects.map((p) => [p.prjc, p.name || p.code]));
 
   /** Σειρά → τι είναι και πώς λέγεται. Οι αγορές από το μητρώο τύπων, οι πωλήσεις από τις σειρές. */
@@ -104,6 +107,8 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
    */
   type Cell = { bought: number; invoiced: number };
   const byProject = new Map<number, Map<number, Cell>>();
+  /** (είδος → πελάτης → ποσότητα) που τιμολογήθηκε ΧΩΡΙΣ έργο πάνω στο παραστατικό. */
+  const offProjectSales = new Map<number, Map<number, number>>();
   for (const l of lines) {
     const head = headById.get(l.findoc);
     if (!head || l.mtrl == null || l.mtrl <= 0) continue;
@@ -119,9 +124,22 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
     }
 
     const prjc = l.prjc ?? head.prjc;
-    // Μόνο ΕΡΓΑ: ό,τι αγοράστηκε χωρίς έργο είναι απόθεμα («Μένει στο ράφι»), όχι εκκρεμότητα
-    // τιμολόγησης — δεν υπάρχει κάποιος να τιμολογηθεί.
-    if (prjc == null || prjc <= 0) continue;
+    if (prjc == null || prjc <= 0) {
+      /*
+       * Τιμολόγιο ΧΩΡΙΣ έργο πάνω του: συμβαίνει συνέχεια (π.χ. ΤΙΜΚ000029 στον ELI HALILI για υλικό
+       * που είχε αγοραστεί για το έργο DAHAN_HALILI). Αν το αγνοήσουμε, η εκκρεμότητα του έργου
+       * μένει ανοιχτή ενώ ο πελάτης έχει ΗΔΗ τιμολογηθεί. Το κρατάμε ανά (είδος, πελάτη) και το
+       * πιστώνουμε παρακάτω στα έργα ΑΥΤΟΥ του πελάτη.
+       *
+       * Οι αγορές χωρίς έργο μένουν έξω: είναι απόθεμα («Μένει στο ράφι»), όχι εκκρεμότητα.
+       */
+      if (head.sosource === SALES && head.trdr != null && qtySign > 0) {
+        const perItem = offProjectSales.get(l.mtrl) ?? new Map<number, number>();
+        offProjectSales.set(l.mtrl, perItem);
+        perItem.set(head.trdr, (perItem.get(head.trdr) ?? 0) + qtySign * l.qty1);
+      }
+      continue;
+    }
     const perItem = byProject.get(l.mtrl) ?? new Map<number, Cell>();
     byProject.set(l.mtrl, perItem);
     const cell = perItem.get(prjc) ?? { bought: 0, invoiced: 0 };
@@ -214,14 +232,38 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
       }
     }
     const perProject = [...merged]
-      .map(([prjc, c]) => ({ prjc, c, gross: round2(c.bought - c.invoiced) }))
-      .filter((r) => r.c.bought > EPS && r.gross > EPS);
-    const grossTotal = perProject.reduce((t, r) => t + r.gross, 0);
+      .map(([prjc, c]) => ({ prjc, c, gross: round2(c.bought - c.invoiced), offProject: 0 }))
+      .filter((r) => r.c.bought > EPS && r.gross > EPS)
+      .sort((a, b) => b.gross - a.gross);
+
+    /*
+     * Τιμολόγια χωρίς έργο: πιστώνονται στα έργα ΤΟΥ ΙΔΙΟΥ πελάτη, από το μεγαλύτερο υπόλοιπο προς
+     * το μικρότερο, και ποτέ πάνω από αυτό — ένα τιμολόγιο κλείνει μία εκκρεμότητα, όχι δύο.
+     */
+    const pool = new Map<number, number>();
+    for (const m of mtrlsIn) {
+      const k = factorOf?.get(m) ?? 1;
+      for (const [trdr, q] of offProjectSales.get(m) ?? []) pool.set(trdr, (pool.get(trdr) ?? 0) + q * k);
+    }
+    if (pool.size) {
+      for (const r of perProject) {
+        const owner = projectOwner.get(r.prjc);
+        if (owner == null) continue;
+        const have = pool.get(owner) ?? 0;
+        if (have <= EPS) continue;
+        const use = Math.min(have, r.gross);
+        r.offProject = round2(use);
+        r.gross = round2(r.gross - use);
+        pool.set(owner, have - use);
+      }
+    }
+    const grossTotal = perProject.filter((r) => r.gross > EPS).reduce((t, r) => t + r.gross, 0);
     const stockSum = mtrlsIn.reduce((t, m) => t + (stockOf.get(m) ?? 0) * (factorOf?.get(m) ?? 1), 0);
     const groupStock = grossTotal > EPS ? Math.min(stockSum, grossTotal) : 0;
 
     const out: ProjectRemainder[] = [];
-    for (const { prjc, c, gross } of perProject) {
+    for (const { prjc, c, gross, offProject } of perProject) {
+      if (gross <= EPS) continue;
       const inStock = round2(groupStock * (gross / grossTotal));
       const openQty = round2(gross - inStock);
       if (openQty <= EPS) continue;
@@ -249,6 +291,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
         label: projectName.get(prjc) ?? `#${prjc}`,
         boughtQty: round2(c.bought),
         invoicedQty: round2(Math.max(0, c.invoiced)),
+        offProjectQty: offProject > EPS ? offProject : undefined,
         inStock,
         openQty,
         openCost: unitCost != null ? round2(unitCost * openQty) : 0,
@@ -409,7 +452,31 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   }
 
   rows.sort((a, c) => c.purchasedValue - a.purchasedValue);
-  return { rows, totals: totalsOf(rows), years, year, asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null };
+  // Για τη μοιρασιά των ατιμολόγητων: πελάτες (SODTYPE 13) και έργα, όπως τα θέλουν τα combo.
+  const customers = traders
+    .filter((t) => t.sodtype === 13)
+    .map((t) => ({ trdr: t.trdr, name: t.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'el'));
+  const projectList = projects
+    .map((p) => ({ prjc: p.prjc, label: projectName.get(p.prjc) ?? `#${p.prjc}`, trdr: p.trdr ?? null }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'el'));
+  const splits: PendingSplit[] = splitRows.map((s) => ({
+    id: s.id,
+    mtrl: s.mtrl,
+    fromPrjc: s.fromPrjc,
+    trdr: s.trdr,
+    trdrName: traderName.get(s.trdr) ?? `#${s.trdr}`,
+    prjc: s.prjc,
+    prjcLabel: s.prjc != null ? projectName.get(s.prjc) ?? `#${s.prjc}` : null,
+    qty: s.qty,
+    note: s.note,
+  }));
+
+  return {
+    rows, totals: totalsOf(rows), years, year,
+    asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,
+    customers, projectList, splits,
+  };
 }
 
 const byDateDesc = (a: ReportLine, b: ReportLine) => (b.date ?? '').localeCompare(a.date ?? '');

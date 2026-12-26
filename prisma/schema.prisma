@@ -4607,3 +4607,37 @@ model ItemSameAs {
 
   @@index([groupKey])
 }
+
+/// Μοιρασιά μιας εκκρεμότητας σε πελάτες και έργα, για να τιμολογηθεί. Ζει ΜΟΝΟ στην εφαρμογή:
+/// είναι το σχέδιο τιμολόγησης, όχι παραστατικό — το SoftOne δεν αλλάζει από εδώ.
+model PendingInvoiceSplit {
+  id        String   @id @default(cuid())
+  mtrl      Int // SoftoneItem.mtrl — το είδος που εκκρεμεί
+  fromPrjc  Int? // από ποιο έργο προέκυψε η εκκρεμότητα (NULL = χωρίς έργο)
+  trdr      Int // πελάτης που θα τιμολογηθεί
+  prjc      Int? // έργο που θα χρεωθεί (NULL = χωρίς έργο)
+  qty       Float
+  note      String?
+  userId    String?
+  userEmail String?
+  createdAt DateTime @default(now())
+
+  @@index([mtrl, fromPrjc])
+  @@index([trdr])
+  @@index([prjc])
+}
+
+/// Αντιστοίχιση είσπραξης/εμβάσματος πελάτη σε έργο, όταν το παραστατικό του SoftOne δεν το έχει.
+/// Ζει ΜΟΝΟ στην εφαρμογή — το SoftOne δεν αλλάζει.
+model PaymentProjectMatch {
+  findoc    Int      @id // SoftoneFindoc.findoc της είσπραξης
+  trdr      Int // πελάτης
+  prjc      Int // έργο στο οποίο πιστώνεται
+  note      String?
+  userId    String?
+  userEmail String?
+  createdAt DateTime @default(now())
+
+  @@index([trdr])
+  @@index([prjc])
+}

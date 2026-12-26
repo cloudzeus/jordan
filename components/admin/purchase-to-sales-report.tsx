@@ -10,6 +10,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { TagChip } from '@/components/ui/tag-chip';
+import { Combobox } from '@/components/ui/combobox';
+import { PendingAnalysisDialog } from '@/components/admin/pending-analysis-dialog';
+import type { PendingAnalysis } from '@/lib/reports/pending-analysis-core';
 import { ExpandableDocRow } from '@/components/admin/document-expand';
 import {
   SOLD_STATES, SOLD_STATE_LABEL, SOLD_STATE_TONE, totalsOf,
@@ -60,7 +63,22 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
     return onlyDup ? base.filter((r) => r.family) : base;
   }, [byTab, tab, onlyDup]);
   const totals = React.useMemo(() => totalsOf(data), [data]);
-  const pendingItems = React.useMemo(() => data.filter((r) => r.remainders.length > 0).length, [data]);
+  // Μια επιβεβαιωμένη ομάδα κωδικών μετριέται ΜΙΑ φορά — είναι ένα προϊόν, όχι τέσσερα.
+  const pendingItems = React.useMemo(() => {
+    const groups = new Set<string>();
+    let n = 0;
+    for (const r of data) {
+      const m = r.family?.merged;
+      if (m) {
+        if (m.remainders.length === 0) continue;
+        const k = m.codes.join('+');
+        if (groups.has(k)) continue;
+        groups.add(k);
+        n += 1;
+      } else if (r.remainders.length > 0) n += 1;
+    }
+    return n;
+  }, [data]);
   const soldShare = totals.purchasedValue > 0
     ? Math.min(100, ((totals.purchasedValue - totals.stillOwnedValue) / totals.purchasedValue) * 100)
     : 0;
@@ -309,86 +327,296 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
         </TabsContent>
       </Tabs>
 
-      <PendingTotals rows={rows} />
+      <PendingTotals report={report} />
     </div>
   );
 }
 
 /**
- * Το σύνολο των ατιμολόγητων, στο τέλος της αναφοράς. Μια επιβεβαιωμένη ομάδα μετριέται ΜΙΑ φορά,
- * με τα ενωμένα της νούμερα — αλλιώς ο ίδιος κωδικός θα μετρούσε δύο φορές.
+ * Το σύνολο των ατιμολόγητων, στο τέλος της αναφοράς: μία γραμμή ανά προϊόν ΚΑΙ έργο, γιατί έτσι
+ * τιμολογείται. Μια επιβεβαιωμένη ομάδα κωδικών μετριέται ΜΙΑ φορά, με τα ενωμένα της νούμερα.
+ *
+ * Από εδώ ο χρήστης μοιράζει το υπόλοιπο σε πελάτες και έργα — σχέδιο τιμολόγησης μέσα στην
+ * εφαρμογή, κανένα παραστατικό δεν κόβεται.
  */
-function PendingTotals({ rows }: { rows: PurchaseToSalesRow[] }) {
+function PendingTotals({ report }: { report: Report }) {
+  const router = useRouter();
   const lines = React.useMemo(() => {
-    const out: { key: string; label: string; name: string; projects: string[]; value: number; grouped: boolean }[] = [];
+    const out: {
+      key: string; mtrl: number; code: string; name: string; unit: string | null;
+      prjc: number | null; project: string; qty: number; value: number; grouped: boolean;
+    }[] = [];
     const seen = new Set<string>();
-    for (const r of rows) {
+    for (const r of report.rows) {
       const m = r.family?.merged;
+      const src = m ? (m.remainders as ProjectRemainder[]) : r.remainders;
+      const code = m ? m.codes.join(' + ') : r.code;
+      const mtrl = m ? m.primaryMtrl : r.mtrl;
       if (m) {
-        const key = m.codes.join('+');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (m.openValue <= 0) continue;
-        out.push({
-          key,
-          label: m.codes.join(' + '),
-          name: r.name,
-          projects: (m.remainders as ProjectRemainder[]).map((x) => x.label),
-          value: m.openValue,
-          grouped: true,
-        });
-        continue;
+        const k = m.codes.join('+');
+        if (seen.has(k)) continue;
+        seen.add(k);
       }
-      if (r.suggestedValue <= 0) continue;
-      out.push({ key: r.code, label: r.code, name: r.name, projects: r.remainders.map((x) => x.label), value: r.suggestedValue, grouped: false });
+      for (const rem of src) {
+        if ((rem.suggestedValue ?? 0) <= 0 && rem.openQty <= 0) continue;
+        out.push({
+          key: `${mtrl}:${rem.prjc}`,
+          mtrl, code, name: r.name, unit: m ? m.unit : r.unit,
+          prjc: rem.prjc, project: rem.label,
+          qty: rem.openQty, value: rem.suggestedValue ?? 0, grouped: !!m,
+        });
+      }
     }
     return out.sort((a, b) => b.value - a.value);
-  }, [rows]);
+  }, [report.rows]);
 
   const total = lines.reduce((t, l) => t + l.value, 0);
+  const [open, setOpen] = React.useState<string | null>(null);
+  const [analysis, setAnalysis] = React.useState<(typeof lines)[number] | null>(null);
+  const [anData, setAnData] = React.useState<PendingAnalysis | null>(null);
+  const [anLoading, setAnLoading] = React.useState(false);
+  const [anErr, setAnErr] = React.useState<string | null>(null);
+
+  // Η ανάλυση φορτώνεται στο πάτημα του κουμπιού, όχι σε effect: ένα αίτημα, όταν τη ζητάς.
+  const loadAnalysis = React.useCallback(async (l: (typeof lines)[number]) => {
+    setAnLoading(true);
+    setAnErr(null);
+    setAnData(null);
+    try {
+      const res = await fetch(
+        `/api/admin/reports/pending-analysis?mtrl=${l.mtrl}&prjc=${l.prjc ?? 'null'}&openQty=${l.qty}&openValue=${l.value}`,
+      );
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? 'Η ανάλυση απέτυχε.');
+      setAnData((await res.json()) as PendingAnalysis);
+    } catch (e) {
+      setAnErr(e instanceof Error ? e.message : 'Η ανάλυση απέτυχε.');
+    } finally {
+      setAnLoading(false);
+    }
+  }, []);
   if (lines.length === 0) return null;
+
+  const splitsOf = (mtrl: number, prjc: number | null) =>
+    report.splits.filter((s) => s.mtrl === mtrl && s.fromPrjc === prjc);
 
   return (
     <section className="rounded-md border p-2 sm:p-3" style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D` }}>
       <h2 className="text-(length:--fs-13) font-semibold">
-        Σύνολο ατιμολόγητων <span className="font-normal text-muted-foreground">({lines.length} προϊόντα)</span>
+        Σύνολο ατιμολόγητων <span className="font-normal text-muted-foreground">({lines.length} γραμμές)</span>
       </h2>
       <p className="mt-0.5 text-(length:--fs-11) text-muted-foreground">
-        Ό,τι παραδόθηκε σε έργο και δεν έχει τιμολογηθεί, αφού αφαιρεθεί η αποθήκη. Οι κωδικοί που επιβεβαίωσες ως το
-        ίδιο προϊόν μετριούνται μία φορά, ενωμένοι.
+        Ό,τι παραδόθηκε σε έργο και δεν έχει τιμολογηθεί, αφού αφαιρεθεί η αποθήκη. Πάτα «Μοίρασε» για να ορίσεις σε
+        ποιον πελάτη και ποιο έργο θα τιμολογηθεί. Είναι σχέδιο — δεν κόβεται παραστατικό.
       </p>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[24rem] border-separate border-spacing-0 text-(length:--fs-12)">
+        <table className="w-full min-w-[30rem] border-separate border-spacing-0 text-(length:--fs-12) [&_td]:align-middle">
           <thead>
             <tr>
               <th className={TH}>Κωδικός</th>
               <th className={TH}>Προϊόν</th>
-              <th className={TH}>Έργα</th>
-              <th className={cn(TH, NUM)}>Προς τιμολόγηση</th>
+              <th className={TH}>Έργο</th>
+              <th className={cn(TH, NUM)}>Υπόλοιπο</th>
+              <th className={cn(TH, NUM)}>Αξία</th>
+              <th className={cn(TH, NUM)}>Μοιρασμένα</th>
+              <th className={TH} />
             </tr>
           </thead>
           <tbody>
-            {lines.map((l) => (
-              <tr key={l.key}>
-                <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>
-                  {l.label}
-                  {l.grouped && <span className="ml-1 rounded-xs bg-muted px-1 text-(length:--fs-10) font-normal text-muted-foreground">ενωμένο</span>}
-                </td>
-                <td className={cn(TD, 'max-w-[18rem] truncate')} title={l.name}>{l.name}</td>
-                <td className={cn(TD, 'max-w-[18rem] truncate text-muted-foreground')} title={l.projects.join(', ')}>
-                  {l.projects.join(', ') || DASH}
-                </td>
-                <td className={cn(TD, NUM, 'font-medium')} style={{ color: TONE.warn }}>{eur.format(l.value)}</td>
-              </tr>
-            ))}
+            {lines.map((l) => {
+              const mine = splitsOf(l.mtrl, l.prjc);
+              const done = mine.reduce((t, x) => t + x.qty, 0);
+              const left = Math.max(0, Math.round((l.qty - done) * 1000) / 1000);
+              const isOpen = open === l.key;
+              return (
+                <React.Fragment key={l.key}>
+                  <tr>
+                    <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>
+                      {l.code}
+                      {l.grouped && <span className="ml-1 rounded-xs bg-muted px-1 text-(length:--fs-10) font-normal text-muted-foreground">ενωμένο</span>}
+                    </td>
+                    <td className={cn(TD, 'max-w-[16rem] truncate')} title={l.name}>{l.name}</td>
+                    <td className={cn(TD, 'max-w-[14rem] truncate text-muted-foreground')} title={l.project}>{l.project}</td>
+                    <td className={cn(TD, NUM, 'font-medium')}>
+                      {qtyFmt.format(l.qty)}{l.unit ? <span className="ml-0.5 text-(length:--fs-10) text-muted-foreground">{l.unit}</span> : null}
+                    </td>
+                    <td className={cn(TD, NUM, 'font-medium')} style={{ color: TONE.warn }}>{eur.format(l.value)}</td>
+                    <td className={cn(TD, NUM)} style={done > 0 ? { color: TONE.good } : undefined}>
+                      {done > 0 ? `${qtyFmt.format(done)} / ${qtyFmt.format(l.qty)}` : DASH}
+                    </td>
+                    <td className={cn(TD, 'whitespace-nowrap text-right')}>
+                      <button
+                        type="button"
+                        onClick={() => { setAnalysis(l); void loadAnalysis(l); }}
+                        className="mr-1 rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) font-medium hover:bg-muted"
+                        title="Όλη η ιστορία του είδους σε αυτό το έργο και τι προτείνουμε"
+                      >
+                        Ανάλυση
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpen(isOpen ? null : l.key)}
+                        className="rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) font-medium hover:bg-muted"
+                      >
+                        {isOpen ? 'Κλείσε' : mine.length ? `Μοιρασιά (${mine.length})` : 'Μοίρασε'}
+                      </button>
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr>
+                      <td className={cn(TD, 'bg-background/60')} colSpan={7}>
+                        <SplitEditor
+                          line={l}
+                          splits={mine}
+                          left={left}
+                          customers={report.customers}
+                          projects={report.projectList}
+                          onChanged={() => router.refresh()}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              );
+            })}
             <tr>
-              <td className={cn(TD, 'font-semibold')} colSpan={3}>Σύνολο</td>
+              <td className={cn(TD, 'font-semibold')} colSpan={4}>Σύνολο</td>
               <td className={cn(TD, NUM, 'font-semibold')} style={{ color: TONE.bad }}>{eur.format(total)}</td>
+              <td className={TD} colSpan={2} />
             </tr>
           </tbody>
         </table>
       </div>
+      {analysis && (
+        <PendingAnalysisDialog
+          open
+          onOpenChange={(v) => { if (!v) setAnalysis(null); }}
+          title={`${analysis.code} · ${analysis.project}`}
+          data={anData}
+          loading={anLoading}
+          error={anErr}
+          projects={report.projectList}
+          onReload={() => { void loadAnalysis(analysis); router.refresh(); }}
+        />
+      )}
     </section>
+  );
+}
+
+/** Μοιρασιά ενός υπολοίπου σε πελάτες και έργα. Το άθροισμα δεν περνά ποτέ το υπόλοιπο. */
+function SplitEditor({
+  line, splits, left, customers, projects, onChanged,
+}: {
+  line: { mtrl: number; code: string; prjc: number | null; project: string; qty: number; unit: string | null };
+  splits: Report['splits'];
+  left: number;
+  customers: Report['customers'];
+  projects: Report['projectList'];
+  onChanged: () => void;
+}) {
+  // Προεπιλογή: ο πελάτης του ίδιου του έργου — τις περισσότερες φορές αυτός τιμολογείται.
+  const ownerOf = React.useMemo(() => new Map(projects.map((p) => [p.prjc, p.trdr])), [projects]);
+  const defaultTrdr = line.prjc != null ? ownerOf.get(line.prjc) ?? null : null;
+
+  const [trdr, setTrdr] = React.useState<string | null>(defaultTrdr != null ? String(defaultTrdr) : null);
+  const [prjc, setPrjc] = React.useState<string | null>(line.prjc != null ? String(line.prjc) : null);
+  const [qty, setQty] = React.useState(String(left || ''));
+  const [note, setNote] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+
+  const customerItems = React.useMemo(() => customers.map((c) => ({ value: String(c.trdr), label: c.name })), [customers]);
+  const projectItems = React.useMemo(
+    () => [{ value: '', label: '— χωρίς έργο —' }, ...projects.map((p) => ({ value: String(p.prjc), label: p.label }))],
+    [projects],
+  );
+
+  const n = Number(qty.replace(',', '.'));
+  const valid = Number.isFinite(n) && n > 0 && n <= left + 1e-6 && !!trdr;
+
+  async function add() {
+    setErr(null);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/reports/pending-splits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mtrl: line.mtrl, fromPrjc: line.prjc, trdr: Number(trdr), prjc: prjc ? Number(prjc) : null, qty: n, note }),
+      });
+      if (res.ok) { setNote(''); onChanged(); }
+      else setErr(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? 'Δεν αποθηκεύτηκε.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/reports/pending-splits?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 py-1">
+      {splits.length > 0 && (
+        <ul className="space-y-1">
+          {splits.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center gap-2 text-(length:--fs-11)">
+              <span className="font-medium tabular-nums">{qtyFmt.format(s.qty)}{line.unit ? ` ${line.unit}` : ''}</span>
+              <span>→</span>
+              <span className="font-medium">{s.trdrName}</span>
+              <span className="text-muted-foreground">{s.prjcLabel ?? 'χωρίς έργο'}</span>
+              {s.note && <span className="text-muted-foreground">· {s.note}</span>}
+              <button type="button" onClick={() => remove(s.id)} disabled={busy}
+                className="ml-auto text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-50">
+                διάγραψε
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {left > 0 ? (
+        <div className="grid gap-2 sm:grid-cols-[minmax(10rem,1fr)_minmax(10rem,1fr)_7rem_auto]">
+          <label className="block">
+            <span className="mb-0.5 block text-(length:--fs-10) text-muted-foreground">Πελάτης</span>
+            <Combobox value={trdr} items={customerItems} onSelect={setTrdr} placeholder="Διάλεξε πελάτη…" />
+          </label>
+          <label className="block">
+            <span className="mb-0.5 block text-(length:--fs-10) text-muted-foreground">Έργο</span>
+            <Combobox value={prjc ?? ''} items={projectItems} onSelect={(v) => setPrjc(v || null)} placeholder="Διάλεξε έργο…" />
+          </label>
+          <label className="block">
+            <span className="mb-0.5 block text-(length:--fs-10) text-muted-foreground">
+              Ποσότητα <span className="tabular-nums">(μένουν {qtyFmt.format(left)})</span>
+            </span>
+            <input
+              inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)}
+              className="h-9 w-full rounded-md border bg-background px-2 text-right tabular-nums outline-hidden focus:ring-3 focus:ring-ring/30"
+            />
+          </label>
+          <div className="flex items-end">
+            <button type="button" onClick={add} disabled={!valid || busy}
+              className="h-9 rounded-md border px-3 text-(length:--fs-12) font-medium hover:bg-muted disabled:opacity-50">
+              {busy ? 'Γίνεται…' : 'Πρόσθεσε'}
+            </button>
+          </div>
+          <label className="sm:col-span-4">
+            <span className="mb-0.5 block text-(length:--fs-10) text-muted-foreground">Σημείωση (προαιρετικά)</span>
+            <input
+              value={note} onChange={(e) => setNote(e.target.value)}
+              className="h-8 w-full rounded-md border bg-background px-2 text-(length:--fs-11) outline-hidden focus:ring-3 focus:ring-ring/30"
+            />
+          </label>
+        </div>
+      ) : (
+        <p className="text-(length:--fs-11)" style={{ color: TONE.good }}>Μοιράστηκε όλο το υπόλοιπο.</p>
+      )}
+      {err && <p className="text-(length:--fs-11)" style={{ color: TONE.bad }}>{err}</p>}
+    </div>
   );
 }
 

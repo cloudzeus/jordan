@@ -79,6 +79,8 @@ export type ProjectRemainder = {
    * Όταν υπάρχουν, το υπόλοιπο είναι μάλλον ήδη τιμολογημένο στον άλλον κωδικό — μην το κόψεις δεύτερη φορά.
    */
   siblingInvoiced?: { code: string; qty: number }[];
+  /** Τιμολογήθηκε στον πελάτη του έργου αλλά ΧΩΡΙΣ έργο πάνω στο παραστατικό — μετρήθηκε κανονικά. */
+  offProjectQty?: number;
 };
 
 export type PurchaseToSalesRow = {
@@ -148,6 +150,23 @@ export type PurchaseToSalesReport = {
   year: number | null;
   /** Ώρα του καθρέφτη, ή `null` όταν δεν έχει συγχρονιστεί. */
   asOf: string | null;
+  /** Πελάτες και έργα για τη μοιρασιά των ατιμολόγητων — ό,τι χρειάζονται τα combo. */
+  customers: { trdr: number; name: string }[];
+  projectList: { prjc: number; label: string; trdr: number | null }[];
+  /** Η μοιρασιά που έχει ήδη καταχωρήσει ο χρήστης. */
+  splits: PendingSplit[];
+};
+
+export type PendingSplit = {
+  id: string;
+  mtrl: number;
+  fromPrjc: number | null;
+  trdr: number;
+  trdrName: string;
+  prjc: number | null;
+  prjcLabel: string | null;
+  qty: number;
+  note: string | null;
 };
 
 /** Πόσες αναλυτικές γραμμές ανά πλευρά κρατά η αναφορά για κάθε είδος. */
@@ -165,6 +184,12 @@ export function totalsOf(rows: PurchaseToSalesRow[]): PurchaseToSalesTotals {
     stillOwnedValue: 0,
     suggestedValue: 0,
   };
+  /*
+   * Μια ΕΠΙΒΕΒΑΙΩΜΕΝΗ ομάδα κωδικών είναι ΕΝΑ προϊόν: η εκκρεμότητά της μετριέται μία φορά, με τα
+   * ενωμένα νούμερα. Αλλιώς το σύνολο στην κορυφή βγάζει περισσότερα από το σύνολο στο τέλος, γιατί
+   * κάθε κωδικός της ομάδας φέρνει ξανά το ίδιο υπόλοιπο.
+   */
+  const countedGroups = new Set<string>();
   for (const r of rows) {
     t.byState[r.state] += 1;
     t.purchasedQty += r.purchasedQty;
@@ -173,7 +198,15 @@ export function totalsOf(rows: PurchaseToSalesRow[]): PurchaseToSalesTotals {
     t.soldValue += r.soldValue;
     t.margin += r.margin ?? 0;
     t.stillOwnedValue += r.stillOwnedValue;
-    t.suggestedValue += r.suggestedValue;
+    const merged = r.family?.merged;
+    if (!merged) {
+      t.suggestedValue += r.suggestedValue;
+      continue;
+    }
+    const key = merged.codes.join('+');
+    if (countedGroups.has(key)) continue;
+    countedGroups.add(key);
+    t.suggestedValue += merged.openValue;
   }
   return t;
 }
