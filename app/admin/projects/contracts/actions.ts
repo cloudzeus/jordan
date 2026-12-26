@@ -16,6 +16,8 @@ import { addNote, deleteNote, linkNoteTask, listNotes, noteInput, updateNote, ty
 import { prisma } from '@/lib/db';
 import { copyDocsToProject, sendDocument } from '@/lib/contracts/documents';
 import { composeCustomerText, reviseOffer } from '@/lib/contracts/ai';
+import { previewDocument } from '@/lib/contracts/preview';
+import type { PreviewAudience } from '@/lib/contracts/preview-core';
 import type { ReviseLine, Revision } from '@/lib/contracts/revise-core';
 import { logContractEvent } from '@/lib/contracts/history';
 import { stockSummary, type StockSummary } from '@/lib/item-stock';
@@ -56,6 +58,21 @@ export async function saveContractAction(id: string | null, input: unknown): Pro
     }
     refresh(cid);
     return done({ id: cid, contract: await getContract(cid) });
+  } catch (e) {
+    return caught(e);
+  }
+}
+
+/**
+ * Προεπισκόπηση ενός από τα τέσσερα έγγραφα, από το πρόχειρο της φόρμας. Δεν αποθηκεύει τίποτα:
+ * ούτε έγγραφο, ούτε αρχείο, ούτε έκδοση — και δεν καλεί το AI.
+ */
+export async function previewDocumentAction(input: unknown, audience: PreviewAudience, taskKey: string | null = null): Promise<ActionResult<{ pdf: string }>> {
+  const a = await actor('projects.manage');
+  if ('error' in a) return a.error;
+  try {
+    const pdf = await previewDocument(input, audience, taskKey);
+    return done({ pdf: pdf.toString('base64') });
   } catch (e) {
     return caught(e);
   }

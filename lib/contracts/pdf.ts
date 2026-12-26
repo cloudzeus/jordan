@@ -308,7 +308,18 @@ export async function renderContractPdf(d: ContractPdfData): Promise<Buffer> {
   const h2 = partyCard(w, M.x + half + 14, half, top, d.docKind === 'OFFER' ? 'Προς' : party ? 'Ανάδοχος (δεύτερος συμβαλλόμενος)' : 'Αγοραστής (δεύτερος συμβαλλόμενος)', d.counterparty.name, cp.length ? cp : ['—']);
   w.y = top - Math.max(h1, h2) - 18;
 
-  if (d.doc.preamble) w.para(d.doc.preamble, { size: 10.2 });
+  // Ο πρόλογος έρχεται ως απλό κείμενο με επικεφαλίδες σε δική τους γραμμή και κουκκίδες «• ».
+  // Δίνουμε βάρος στις επικεφαλίδες, αλλιώς όλο το κείμενο διαβάζεται σαν ένα μπλοκ.
+  if (d.doc.preamble) {
+    const heading = (l: string) => l.length > 0 && l.length <= 60 && !l.startsWith('•') && !/[.:!;]$/.test(l.trim());
+    for (const block of d.doc.preamble.split('\n')) {
+      const l = block.trim();
+      if (!l) { w.y -= 4; continue; }
+      if (l.startsWith('•')) w.bullets([l.replace(/^•\s*/, '')], {});
+      else w.para(l, { size: 10.2, font: heading(l) ? w.B : undefined, gap: heading(l) ? 2 : 5 });
+    }
+    w.y -= 4;
+  }
   if (d.doc.scopeSummary) w.box([d.doc.scopeSummary], C.gold, C.stone, party ? 'Αντικείμενο ανάθεσης' : 'Αντικείμενο');
 
   // ── Πίνακας γραμμών ──

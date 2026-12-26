@@ -48,6 +48,7 @@ import { BomSection } from './editor/bom';
 import { ScheduleSection, newWork, type EditorTask, type TemplateOption } from './editor/schedule-section';
 import { NoteButton, NotesProvider, NoteThread, RequestsPanel } from './editor/notes';
 import { AiReviseDialog } from './editor/ai-revise';
+import { PreviewBar } from './editor/preview-bar';
 import { applyRevision } from '@/lib/contracts/revise-core';
 import type { NoteView } from '@/lib/contracts/notes';
 
@@ -1055,6 +1056,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               <p id="c-ctext-hint" className="text-(length:--fs-11) text-muted-foreground">Βασίζεται στις σημειώσεις, στους χώρους και στις γραμμές. Χωρίς τιμές — τα ποσά φαίνονται στον πίνακα της προσφοράς.</p>
             </div>
           </div>
+          <PreviewBar payload={() => toPayload(s)} tasks={s.tasks.map((t) => ({ key: t.key, name: t.name }))} />
         </Section>
 
         {/* ── Σημειώσεις & ειδικές οδηγίες (γενικές) ── */}

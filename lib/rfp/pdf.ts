@@ -9,9 +9,16 @@ import { A4, C, CW, FONT_DIR, M, W, floorPlanSection, table, upper, type PdfFloo
 import { dayEl, qtyEl } from '@/lib/contracts/core';
 import { RFP_TERMS } from './core';
 
+/** Σε ποιον απευθύνεται: αλλάζει τον τίτλο, τον πίνακα και το «πώς απαντάτε». */
+export type RfpAudience = 'CREW' | 'SUPPLIER' | 'TRANSPORT';
+
 export type RfpPdfData = {
   ref: string;
   title: string;
+  /** Προεπιλογή: συνεργείο (όπως ήταν πριν υπάρξουν τα άλλα δύο). */
+  audience?: RfpAudience;
+  /** Μόνο στη μεταφορική: «από → προς», στη θέση του είδους. */
+  route?: string | null;
   issuedOn: Date;
   dueDate: string | null;
   area: string | null;
@@ -23,7 +30,39 @@ export type RfpPdfData = {
 };
 
 
+const WORDS: Record<RfpAudience, { kicker: string; table: string; note: string | null; how: (due: string | null) => string[] }> = {
+  CREW: {
+    kicker: 'ΑΙΤΗΜΑ ΠΡΟΣΦΟΡΑΣ', table: 'Εργασίες & ποσότητες',
+    note: 'Οι ποσότητες υλικών δίνονται για τον υπολογισμό της εργασίας· η προμήθειά τους γίνεται από την εταιρία μας.',
+    how: (due) => [
+      'Ανοίξτε τον σύνδεσμο του email (ή το «Αιτήματα προσφοράς» στο περιβάλλον σας).',
+      'Δώστε το συνολικό ποσό χωρίς ΦΠΑ, την πιθανή ημερομηνία έναρξης και τη διάρκεια των εργασιών, και ό,τι σχόλιο χρειάζεται.',
+      'Αποδεχτείτε τους όρους και πατήστε «Υποβολή προσφοράς». Μπορείτε να διορθώσετε την προσφορά σας όσο το αίτημα είναι ανοιχτό.',
+      due ? `Προθεσμία: έως ${dayEl(due)}.` : 'Παρακαλούμε απαντήστε το συντομότερο.',
+    ],
+  },
+  SUPPLIER: {
+    kicker: 'ΑΙΤΗΜΑ ΠΡΟΣΦΟΡΑΣ · ΥΛΙΚΑ', table: 'Υλικά & ποσότητες', note: null,
+    how: (due) => [
+      'Δώστε τιμή ανά μονάδα, χωρίς ΦΠΑ.',
+      'Πείτε μας τον χρόνο παράδοσης και μέχρι πότε ισχύει η τιμή σας.',
+      'Σημειώστε ό,τι δεν έχετε διαθέσιμο ή προτείνετε ισοδύναμο.',
+      due ? `Προθεσμία: έως ${dayEl(due)}.` : 'Παρακαλούμε απαντήστε το συντομότερο.',
+    ],
+  },
+  TRANSPORT: {
+    kicker: 'ΑΙΤΗΜΑ ΠΡΟΣΦΟΡΑΣ · ΜΕΤΑΦΟΡΑ', table: 'Τι μεταφέρεται', note: null,
+    how: (due) => [
+      'Δώστε το κόστος μεταφοράς χωρίς ΦΠΑ.',
+      'Πείτε μας πότε μπορείτε να παραλάβετε και σε πόσο χρόνο παραδίδετε.',
+      'Σημειώστε αν χρειάζεται ανυψωτικό, ειδικό όχημα ή άδεια στάθμευσης.',
+      due ? `Προθεσμία: έως ${dayEl(due)}.` : 'Παρακαλούμε απαντήστε το συντομότερο.',
+    ],
+  },
+};
+
 export async function renderRfpPdf(d: RfpPdfData): Promise<Buffer> {
+  const words = WORDS[d.audience ?? 'CREW'];
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const [reg, bd] = await Promise.all([
@@ -51,19 +90,19 @@ export async function renderRfpPdf(d: RfpPdfData): Promise<Buffer> {
   w.text(d.ref, A4.w - M.x - B.widthOfTextAtSize(d.ref, 9), A4.h - 38, 9, B, C.white);
   const issued = `Ημερομηνία ${dayEl(d.issuedOn)}`;
   w.text(issued, A4.w - M.x - R.widthOfTextAtSize(issued, 7.5), A4.h - 51, 7.5, R, rgb(0.72, 0.72, 0.74));
-  w.text('ΑΙΤΗΜΑ ΠΡΟΣΦΟΡΑΣ', M.x, A4.h - 84, 8.5, B, C.gold);
+  w.text(words.kicker, M.x, A4.h - 84, 8.5, B, C.gold);
   w.wrap(d.title, 20, B, CW).slice(0, 2).forEach((l, i) => w.text(l, M.x, A4.h - 106 - i * 23, 20, B, C.white));
   w.y = A4.h - headH - 22;
 
   // ── Γρήγορα στοιχεία ──
   const facts = ([
-    ['Περιοχή', d.area ?? '—'],
+    d.route ? ['Διαδρομή', d.route] : ['Περιοχή', d.area ?? '—'],
     ['Είδος', d.kindLabel],
     ['Προθεσμία απάντησης', d.dueDate ? dayEl(d.dueDate) : 'Το συντομότερο'],
     ...(d.floorPlan ? [['Επιφάνειες', `${qtyEl(Math.round((d.floorPlan.floorM2 + d.floorPlan.wallsM2) * 100) / 100)} m²`]] : []),
   ] as [string, string][]);
   const colW = CW / facts.length;
-  const factLines = facts.map(([, v]) => w.wrap(v, 9.5, B, colW - 20).slice(0, 2));
+  const factLines = facts.map(([, v]) => w.wrap(v, 9.5, B, colW - 20).slice(0, 3));
   const fh = 34 + Math.max(...factLines.map((l) => l.length)) * 12;
   w.page.drawRectangle({ x: M.x, y: w.y - fh, width: CW, height: fh, color: C.goldSoft });
   facts.forEach(([k], i) => {
@@ -82,12 +121,19 @@ export async function renderRfpPdf(d: RfpPdfData): Promise<Buffer> {
 
   // ── Εργασίες & ποσότητες (χωρίς τιμές) ──
   if (d.lines.length) {
-    w.section('Εργασίες & ποσότητες');
-    table(w, [{ label: 'Περιγραφή', w: 58 }, { label: 'Ποσότητα', w: 16, align: 'right' }, { label: 'Αφορά', w: 26 }], d.lines.map((l) => ({
-      cells: [l.name, `${qtyEl(Math.round(l.qty * 1000) / 1000)}${l.unit ? ` ${l.unit}` : ''}`, l.kind === 'MATERIAL' ? 'Υλικό — από εμάς' : 'Εργασία συνεργείου'],
+    w.section(words.table);
+    // Η στήλη «Αφορά» χωρίζει υλικά από εργασίες — έχει νόημα μόνο στο συνεργείο, που βλέπει και τα δύο.
+    const mixed = (d.audience ?? 'CREW') === 'CREW';
+    const qty = (l: RfpPdfData['lines'][number]) => `${qtyEl(Math.round(l.qty * 1000) / 1000)}${l.unit ? ` ${l.unit}` : ''}`;
+    table(w, mixed
+      ? [{ label: 'Περιγραφή', w: 58 }, { label: 'Ποσότητα', w: 16, align: 'right' }, { label: 'Αφορά', w: 26 }]
+      : [{ label: 'Περιγραφή', w: 84 }, { label: 'Ποσότητα', w: 16, align: 'right' }], d.lines.map((l) => ({
+      cells: mixed
+        ? [l.name, qty(l), l.kind === 'MATERIAL' ? 'Υλικό — από εμάς' : 'Εργασία συνεργείου']
+        : [l.name, qty(l)],
       sub: l.notes,
     })), 0);
-    w.para('Οι ποσότητες υλικών δίνονται για τον υπολογισμό της εργασίας· η προμήθειά τους γίνεται από την εταιρία μας.', { size: 8.5, color: C.muted, gap: 8 });
+    if (words.note) w.para(words.note, { size: 8.5, color: C.muted, gap: 8 });
   }
 
   // ── Κάτοψη & χώροι ──
@@ -95,12 +141,7 @@ export async function renderRfpPdf(d: RfpPdfData): Promise<Buffer> {
 
   // ── Πώς απαντάτε + όροι ──
   w.section('Πώς απαντάτε', { newPage: !d.floorPlan });
-  w.bullets([
-    'Ανοίξτε τον σύνδεσμο του email (ή το «Αιτήματα προσφοράς» στο περιβάλλον σας).',
-    'Δώστε το συνολικό ποσό χωρίς ΦΠΑ, την πιθανή ημερομηνία έναρξης και τη διάρκεια των εργασιών, και ό,τι σχόλιο χρειάζεται.',
-    'Αποδεχτείτε τους όρους και πατήστε «Υποβολή προσφοράς». Μπορείτε να διορθώσετε την προσφορά σας όσο το αίτημα είναι ανοιχτό.',
-    d.dueDate ? `Προθεσμία: έως ${dayEl(d.dueDate)}.` : 'Παρακαλούμε απαντήστε το συντομότερο.',
-  ]);
+  w.bullets(words.how(d.dueDate));
   w.section('Όροι');
   w.bullets(RFP_TERMS, { marker: 'check' });
 

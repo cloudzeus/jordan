@@ -70,7 +70,7 @@ async function contractForSpecs(contractId: string) {
  * γράφεται ο τίτλος της χαρτογράφησης — συνήθως «κωδικός · πελάτης»). Ύψος υπομνήματος όπως το σχεδιάζει
  * το components/admin/floorplan/export.ts: lf = max(14, πλάτος/80), ύψος = lf × (4 + χώροι × 1,3).
  */
-async function anonymousPlan(fp: Awaited<ReturnType<typeof floorPlanForDocument>>) {
+export async function anonymousPlan(fp: Awaited<ReturnType<typeof floorPlanForDocument>>) {
   if (!fp) return null;
   let png = fp.png;
   if (png) {
