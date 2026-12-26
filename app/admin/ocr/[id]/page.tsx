@@ -183,7 +183,12 @@ export default async function OcrDetailPage({ params }: { params: Promise<{ id: 
   }
 
   const lineSuggestions = completed && canManage
-    ? await suggestionsForDocument({ document: doc.document, issuerAfm: doc.issuerAfm, items, target: postingTarget }).catch(() => ({}))
+    ? await suggestionsForDocument({
+      document: doc.document, issuerAfm: doc.issuerAfm, items, target: postingTarget,
+      // Η σειρά και ο δεμένος συναλλασσόμενος: από αυτά βγαίνει η πρόταση «όπως τα προηγούμενα».
+      series: doc.softoneSeries ? { sosource: doc.seriesSource ?? 1251, code: doc.softoneSeries } : null,
+      trdr: doc.softoneTrdr ?? null,
+    }).catch(() => ({}))
     : {};
   // Πιστωτικό: εμφανίζεται η «Σύνδεση με αρχικό» (σειρά της SoftOne πρώτα, μετά τα στοιχεία του χαρτιού).
   const docType_ = ((doc.document ?? null) as { type?: { myDataType?: string | null; label?: string | null } } | null)?.type;

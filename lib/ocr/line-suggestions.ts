@@ -2,10 +2,10 @@
 // ένα κλικ, για ΚΑΘΕ αταίριαστη γραμμή που αναγνωρίζεται (είδος χρέωσης λογαριασμού κοινής
 // ωφέλειας ή οικογένεια δαπάνης: ναύλος, καύσιμο, συνδρομή…).
 //
-// Ο ΣΤΟΧΟΣ ΑΚΟΛΟΥΘΕΙ ΤΗ ΣΕΙΡΑ: σε σειρά αγορών (PURDOC) μια τέτοια γραμμή πάει σε ΕΞΟΔΟ (EXPANAL,
-// π.χ. «103 Μεταφορικά Αγορών»)· σε ειδικές συναλλαγές (LINLINES) σε ΧΡΕΟΠΙΣΤΩΣΗ — και εκεί
-// προτείνονται και οι ΑΝΕΝΕΡΓΕΣ του SoftOne, που η επιλογή τις ενεργοποιεί. Άγνωστη σειρά ⇒ καμία
-// πρόταση: δεν ξέρουμε ποιο μητρώο χωράει.
+// Ο ΣΤΟΧΟΣ ΑΚΟΛΟΥΘΕΙ ΤΗ ΣΕΙΡΑ: σε ειδικές συναλλαγές (LINLINES) η γραμμή πάει σε ΧΡΕΟΠΙΣΤΩΣΗ — και
+// εκεί προτείνονται και οι ΑΝΕΝΕΡΓΕΣ του SoftOne, που η επιλογή τις ενεργοποιεί. Σε σειρά αγορών
+// πάει σε ΕΙΔΟΣ, και η πρόταση βγαίνει από το ιστορικό της ίδιας σειράς (`series-history.ts`).
+// Άγνωστη σειρά ⇒ καμία πρόταση: δεν ξέρουμε ποιο μητρώο χωράει.
 //
 // Είναι ΠΡΟΤΑΣΗ, όχι αντιστοίχιση: τίποτα δεν γράφεται χωρίς κλικ. Μετά το κλικ, η απόφαση μαθαίνεται
 // για το είδος/την οικογένεια και απλώνεται σε όλα τα ανοιχτά παραστατικά.
@@ -16,10 +16,12 @@ import { normalizeGreek } from './doc-type-classify';
 import { classifyExpenseFamily, EXPENSE_FAMILY_LABEL, FAMILY_REGISTRY_HINT } from './expense-families';
 import { analyzeUtility, utilityInputFromDocument, UTILITY_CHARGE_LABEL, UTILITY_KIND_LABEL } from './utility-bills';
 import { utilityRegistryHint } from './accounts-overview';
+import { historyItemsForSeries, rankHistoryForLine } from './series-history';
 import { cachedInactiveLineItems, type InactiveLineItem } from '@/lib/softone-sync/lineitem-activate';
 
 export interface SuggestionCandidate {
-  kind: 'lineitem' | 'expense';
+  /** Πού δείχνει η πρόταση: χρεοπίστωση του ΕΛΠ, ή είδος / είδος υπηρεσίας του μητρώου. */
+  kind: 'lineitem' | 'product' | 'service';
   id: number;
   code: string;
   name: string;
@@ -59,11 +61,24 @@ export async function suggestionsForDocument(input: {
   issuerAfm: string | null;
   items: SuggestItem[];
   target: PostingTarget | null;
+  /** Η σειρά του παραστατικού — για την πρόταση από το ιστορικό της ίδιας σειράς. */
+  series?: { sosource: number; code: string } | null;
+  /** Ο συναλλασσόμενος που έχει δεθεί, αν έχει δεθεί. */
+  trdr?: number | null;
 }): Promise<Record<string, LineSuggestion>> {
   const t = input.target;
   if (!t || !t.supported) return {};
-  const registry: 'lineitem' | 'expense' | null = t.lines === 'LINLINES' ? 'lineitem' : t.lines === 'AUTO' || t.lines === 'EXPANAL' ? 'expense' : null;
-  if (!registry) return {};
+  /**
+   * ΔΥΟ ΔΙΑΦΟΡΕΤΙΚΕΣ ΠΗΓΕΣ, ανάλογα με το πού γράφονται οι γραμμές:
+   *
+   *  • `LINLINES` (ειδικές συναλλαγές) → το μητρώο ΧΡΕΟΠΙΣΤΩΣΕΩΝ, ταιριασμένο με το κείμενο της
+   *    γραμμής (οικογένεια δαπάνης ή είδος χρέωσης λογαριασμού κοινής ωφέλειας).
+   *  • Παραστατικό ΑΓΟΡΩΝ → το ΙΣΤΟΡΙΚΟ ΤΗΣ ΙΔΙΑΣ ΣΕΙΡΑΣ. Εδώ οι γραμμές πάνε σε είδη, και το
+   *    μόνο μητρώο που έψαχνε πριν ο κώδικας ήταν το `SoftoneExpense` (ΚΕΠΥΟ/παρακρατήσεις) —
+   *    που η SoftOne ούτως ή άλλως απορρίπτει ως γραμμή EXPANAL. Δηλαδή καμία πρόταση ποτέ.
+   */
+  if (t.lines === 'AUTO' || t.lines === 'EXPANAL') return historySuggestions(input);
+  if (t.lines !== 'LINLINES') return {};
 
   // Ποιες γραμμές μένουν και τι είναι η καθεμία.
   const utilityInput = utilityInputFromDocument(input.document, input.issuerAfm, input.items.map((i) => ({ name: i.name, vatRate: i.vatRate, total: i.total })));
@@ -86,10 +101,7 @@ export async function suggestionsForDocument(input: {
   // Τα υποψήφια μητρώα, μία φορά για όλο το παραστατικό.
   type Row = SuggestionCandidate & { n: string; vat: number | null };
   let rows: Row[];
-  if (registry === 'expense') {
-    rows = (await prisma.softoneExpense.findMany({ where: { isActive: true }, select: { expn: true, code: true, name: true } }))
-      .map((e) => ({ kind: 'expense' as const, id: e.expn, code: e.code, name: e.name, inactive: false, n: normalizeGreek(e.name), vat: registryVat(e.code, e.name) }));
-  } else {
+  {
     const active = await prisma.softoneLineItem.findMany({ where: { isActive: true }, select: { mtrl: true, code: true, name: true, acnmsk: true } });
     const inactive = await cachedInactiveLineItems().catch(() => [] as InactiveLineItem[]);
     // Η περιγραφή μιας χρεοπίστωσης είναι συχνά λακωνική («Εξοδα», «0006»). Ο ΛΟΓΑΡΙΑΣΜΟΣ της και ο
@@ -120,6 +132,46 @@ export async function suggestionsForDocument(input: {
     out[w.item.id] = {
       label: w.label,
       candidates: hits.slice(0, MAX).map(({ kind, id, code, name, inactive }) => ({ kind, id, code, name, inactive })),
+    };
+  }
+  return out;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Παραστατικό αγορών: πρόταση από το ιστορικό της ίδιας σειράς        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * «Έτσι καταχωρίστηκαν τα προηγούμενα παραστατικά αυτής της σειράς.»
+ *
+ * Σε αντίθεση με τη διαδρομή των χρεοπιστώσεων, ΔΕΝ απαιτείται να αναγνωριστεί το κείμενο της
+ * γραμμής: η σειρά έχει τη δική της πρακτική και ισχύει για κάθε αταίριαστη γραμμή. Το κείμενο
+ * μετράει μόνο στην ΚΑΤΑΤΑΞΗ («Μεταφορικά» → «ΜΕΤΑΦΟΡΑ ΕΜΠΟΡΕΥΜΑΤΩΝ»).
+ */
+async function historySuggestions(input: {
+  items: SuggestItem[];
+  series?: { sosource: number; code: string } | null;
+  trdr?: number | null;
+}): Promise<Record<string, LineSuggestion>> {
+  if (!input.series) return {};
+  const history = await historyItemsForSeries({
+    sosource: input.series.sosource, series: input.series.code, trdr: input.trdr ?? null,
+  });
+  if (!history.length) return {};
+
+  const out: Record<string, LineSuggestion> = {};
+  for (const it of input.items) {
+    if (it.softoneMtrl != null || it.softoneExpn != null || it.softoneLinMtrl != null
+      || it.softoneAsset != null || it.softoneMatchedBy === 'skipped') continue;
+    const ranked = rankHistoryForLine(it.name, history).slice(0, MAX);
+    if (!ranked.length) continue;
+    out[it.id] = {
+      label: ranked[0].fromTrader ? 'Όπως στα προηγούμενα του ίδιου προμηθευτή' : 'Όπως στα προηγούμενα αυτής της σειράς',
+      candidates: ranked.map((h) => ({
+        kind: h.isService ? ('service' as const) : ('product' as const),
+        id: h.mtrl, code: h.code, name: h.name, inactive: false,
+      })),
     };
   }
   return out;
