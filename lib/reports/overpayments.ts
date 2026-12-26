@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
 import { classifyByFincode, classifyPurchase } from '@/lib/purchase-kinds';
+import { findSuspectPairs, type MatchDoc, type MatchPayment, type MatchParty } from './overpay-matches-core';
 import { overpayTotals, type OverpayProject, type OverpayRow, type OverpaymentsReport } from './overpayments-core';
 
 const SALES = 1351;
@@ -22,7 +23,7 @@ export async function overpaymentsReport(): Promise<OverpaymentsReport> {
   const [saleHeads, payLines, matches, saleSeries, traders, projects, mirror] = await Promise.all([
     prisma.softoneFindoc.findMany({
       where: { sosource: SALES, isCancel: 0 },
-      select: { findoc: true, fincode: true, series: true, total: true, trdr: true, prjc: true },
+      select: { findoc: true, fincode: true, series: true, total: true, trdr: true, prjc: true, trnDate: true },
     }),
     prisma.softoneTrdLine.findMany({ select: { findoc: true, trdr: true, lineVal: true, prjc: true } }),
     prisma.paymentProjectMatch.findMany({ select: { findoc: true, prjc: true } }),
@@ -33,10 +34,11 @@ export async function overpaymentsReport(): Promise<OverpaymentsReport> {
   ]);
   const payHeads = await prisma.softoneFindoc.findMany({
     where: { findoc: { in: payLines.map((l) => l.findoc) }, sosource: CASH, isCancel: 0 },
-    select: { findoc: true, trnDate: true, prjc: true },
+    select: { findoc: true, fincode: true, trnDate: true, prjc: true },
   });
 
   const kindOf = new Map(saleSeries.map((s) => [s.code, classifyPurchase(s.name)]));
+  const seriesName = new Map(saleSeries.map((s) => [s.code, s.name]));
   const traderName = new Map(traders.map((t) => [t.trdr, t.name]));
   const projectLabel = new Map(projects.map((p) => [p.prjc, `${p.code} · ${p.name}`]));
   const matchedTo = new Map(matches.map((m) => [m.findoc, m.prjc]));
@@ -62,6 +64,10 @@ export async function overpaymentsReport(): Promise<OverpaymentsReport> {
     return p;
   };
 
+  /** Τα τιμολόγια/αποδείξεις ως υποψήφια «σε άλλο όνομα». */
+  const docs: MatchDoc[] = [];
+  const paymentsOf = new Map<number, MatchPayment[]>();
+
   // Τι τους κόψαμε. Η κεφαλή κρατά το σύνολο του παραστατικού και το έργο του.
   for (const h of saleHeads) {
     if (h.trdr == null) continue;
@@ -72,6 +78,15 @@ export async function overpaymentsReport(): Promise<OverpaymentsReport> {
     const a = get(h.trdr);
     a.charged += sign * h.total;
     proj(a, h.prjc && h.prjc > 0 ? h.prjc : null).charged += sign * h.total;
+    if (kind === 'invoice') {
+      docs.push({
+        fincode: h.fincode,
+        date: h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null,
+        total: h.total,
+        trdr: h.trdr,
+        retail: /λιανικ/i.test(seriesName.get(h.series) ?? '') || /^ΑΛΠ/.test(h.fincode),
+      });
+    }
   }
 
   // Τι μας έβαλαν. Στις εισπράξεις ο πελάτης είναι στη γραμμή, όχι στην κεφαλή (εκεί κάθεται ο λογαριασμός).
@@ -86,6 +101,9 @@ export async function overpaymentsReport(): Promise<OverpaymentsReport> {
     const where = own && own > 0 ? own : matchedTo.get(h.findoc) ?? null;
     proj(a, where).paid += l.lineVal;
     if (where == null) a.unassigned += l.lineVal;
+    const mine = paymentsOf.get(l.trdr) ?? [];
+    mine.push({ findoc: h.findoc, fincode: h.fincode, date: day, value: l.lineVal });
+    paymentsOf.set(l.trdr, mine);
   }
 
   const rows: OverpayRow[] = [];
@@ -120,9 +138,14 @@ export async function overpaymentsReport(): Promise<OverpaymentsReport> {
   }
   projectRows.sort((x, y) => y.diff - x.diff);
 
+  const parties: MatchParty[] = [...acc].map(([trdr, a]) => ({
+    trdr, name: traderName.get(trdr) ?? `#${trdr}`, charged: r2(a.charged), paid: r2(a.paid),
+  }));
+
   return {
     rows,
     projects: projectRows,
+    suspects: findSuspectPairs({ parties, payments: paymentsOf, docs }),
     totals: overpayTotals(rows),
     customersWithMoves: acc.size,
     asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,

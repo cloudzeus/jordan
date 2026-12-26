@@ -35,12 +35,15 @@ export function OverpaymentsReport({ report }: { report: Report }) {
   const { totals, rows, projects } = report;
   const [q, setQ] = React.useState('');
   const [open, setOpen] = React.useState<number | null>(null);
-  const [tab, setTab] = React.useState<'customers' | 'projects'>('customers');
+  const [tab, setTab] = React.useState<'customers' | 'projects' | 'suspects'>('customers');
 
   const needle = q.trim().toLocaleLowerCase('el');
   const shownRows = rows.filter((r) => !needle || r.name.toLocaleLowerCase('el').includes(needle));
   const shownProjects = projects.filter(
     (p) => !needle || `${p.label} ${p.customer}`.toLocaleLowerCase('el').includes(needle),
+  );
+  const shownSuspects = report.suspects.filter(
+    (s) => !needle || `${s.payer.name} ${s.holder.name}`.toLocaleLowerCase('el').includes(needle),
   );
 
   return (
@@ -61,7 +64,11 @@ export function OverpaymentsReport({ report }: { report: Report }) {
         <header className="border-b px-2.5 py-2">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex gap-1">
-              {([['customers', `Πελάτες (${rows.length})`], ['projects', `Έργα (${projects.length})`]] as const).map(([v, label]) => (
+              {([
+                ['customers', `Πελάτες (${rows.length})`],
+                ['projects', `Έργα (${projects.length})`],
+                ['suspects', `Μήπως είναι ο ίδιος; (${report.suspects.length})`],
+              ] as const).map(([v, label]) => (
                 <button key={v} type="button" onClick={() => setTab(v)} aria-pressed={tab === v}
                   className={cn('rounded-xs border px-2 py-0.5 text-(length:--fs-11) font-medium',
                     tab === v ? 'border-foreground/30 bg-foreground/10' : 'hover:bg-muted')}>
@@ -77,8 +84,9 @@ export function OverpaymentsReport({ report }: { report: Report }) {
             </a>
           </div>
           <p className="mt-1 text-(length:--fs-11) text-muted-foreground">
-            Χρεώθηκε = τιμολόγια μείον πιστωτικά. Πλήρωσε = εισπράξεις. Το περίσσευμα είναι προκαταβολή που
-            περιμένει τιμολόγηση — άνοιξε τη γραμμή για να δεις σε ποιο έργο κάθεται.
+            {tab === 'suspects'
+              ? 'Πληρωμές που ταιριάζουν σε ποσό και ημερομηνία με παραστατικό κομμένο σε ΑΛΛΟ όνομα — ή ονόματα που μοιάζουν. Είναι υποθέσεις προς έλεγχο, όχι συμπέρασμα: ίδια ποσά τυχαίνουν.'
+              : 'Χρεώθηκε = τιμολόγια μείον πιστωτικά.'} {tab === 'suspects' ? '' : ' Πλήρωσε = εισπράξεις. Το περίσσευμα είναι προκαταβολή που περιμένει τιμολόγηση — άνοιξε τη γραμμή για να δεις σε ποιο έργο κάθεται.'}
           </p>
         </header>
 
@@ -165,7 +173,7 @@ export function OverpaymentsReport({ report }: { report: Report }) {
               </tr>
             </tfoot>
           </table>
-        ) : (
+        ) : tab === 'projects' ? (
           <table className="w-full">
             <thead className="bg-muted/40">
               <tr>
@@ -188,10 +196,55 @@ export function OverpaymentsReport({ report }: { report: Report }) {
               ))}
             </tbody>
           </table>
+        ) : (
+          <div className="divide-y">
+            {shownSuspects.map((s) => (
+              <div key={`${s.payer.trdr}:${s.holder.trdr}`} className="px-2.5 py-2">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="rounded-xs px-1 text-(length:--fs-10) font-semibold"
+                    style={{
+                      background: `${s.score >= 70 ? TONE.bad : TONE.warn}1A`,
+                      color: s.score >= 70 ? TONE.bad : TONE.warn,
+                    }}>
+                    {s.score >= 70 ? 'ισχυρή ένδειξη' : 'άξιο ελέγχου'}
+                  </span>
+                  <strong className="text-(length:--fs-12)">{s.payer.name}</strong>
+                  <span className="text-(length:--fs-11) text-muted-foreground">
+                    πλήρωσε παραπάνω {eur.format(s.payer.surplus)}
+                  </span>
+                  <span className="text-(length:--fs-11)">→</span>
+                  <strong className="text-(length:--fs-12)">{s.holder.name}</strong>
+                  {s.holder.owed > 1 ? (
+                    <span className="text-(length:--fs-11)" style={{ color: TONE.info }}>
+                      χρωστά {eur.format(s.holder.owed)}
+                    </span>
+                  ) : null}
+                </div>
+                <ul className="mt-0.5 space-y-0.5">
+                  {s.evidence.slice(0, 4).map((e, i) => (
+                    <li key={i} className="text-(length:--fs-11) text-muted-foreground">
+                      {e.kind === 'amount'
+                        ? `Είσπραξη ${e.payment} και ${e.retail ? 'απόδειξη λιανικής' : 'τιμολόγιο'} ${e.doc} έχουν το ίδιο ποσό ${eur.format(e.value)}${e.days === 0 ? ' την ίδια μέρα' : `, ${e.days} ημέρες απόσταση`}.`
+                        : e.kind === 'balance'
+                          ? `Το περίσσευμα ${eur.format(e.value)} είναι ακριβώς όσα λείπουν από τον άλλον.`
+                          : `Κοινό όνομα: «${e.word}».`}
+                    </li>
+                  ))}
+                  {s.evidence.length > 4 ? (
+                    <li className="text-(length:--fs-10) text-muted-foreground">
+                      και {s.evidence.length - 4} ακόμη ενδείξεις
+                    </li>
+                  ) : null}
+                </ul>
+              </div>
+            ))}
+          </div>
         )}
-        {(tab === 'customers' ? shownRows : shownProjects).length === 0 ? (
+        {(tab === 'customers' ? shownRows : tab === 'projects' ? shownProjects : shownSuspects).length === 0 ? (
           <p className="px-2.5 py-3 text-(length:--fs-12) text-muted-foreground">
-            Κανείς δεν έχει πληρώσει παραπάνω — όλα δένουν.
+            {tab === 'suspects'
+              ? 'Καμία πληρωμή δεν ταιριάζει με παραστατικό άλλου ονόματος.'
+              : 'Κανείς δεν έχει πληρώσει παραπάνω — όλα δένουν.'}
           </p>
         ) : null}
       </section>

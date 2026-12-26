@@ -51,5 +51,24 @@ export async function GET() {
     report.rows.flatMap((r) => r.projects.map((p) => ({ customer: r.name, ...p }))),
   );
 
+  addSheet(wb, 'Μήπως είναι ο ίδιος',
+    [
+      { header: 'Ένδειξη', key: 'score', width: 10 },
+      { header: 'Πλήρωσε παραπάνω', key: 'payer', width: 36 },
+      { header: 'Περίσσευμα', key: 'surplus', width: 15, numFmt: MONEY },
+      { header: 'Παραστατικό σε', key: 'holder', width: 36 },
+      { header: 'Χρωστά', key: 'owed', width: 15, numFmt: MONEY },
+      { header: 'Γιατί', key: 'why', width: 80 },
+    ],
+    report.suspects.map((s) => ({
+      score: s.score,
+      payer: s.payer.name, surplus: s.payer.surplus,
+      holder: s.holder.name, owed: s.holder.owed,
+      why: s.evidence.map((e) => (e.kind === 'amount'
+        ? `${e.payment} ↔ ${e.doc} ίδιο ποσό ${e.value.toFixed(2)} € (${e.days} ημ.${e.retail ? ', λιανική' : ''})`
+        : e.kind === 'balance' ? `περίσσευμα = έλλειμμα ${e.value.toFixed(2)} €` : `κοινό όνομα «${e.word}»`)).join(' · '),
+    })),
+  );
+
   return xlsxResponse(wb, 'yperpliromes');
 }

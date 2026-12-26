@@ -1,4 +1,7 @@
 /** Τύποι και σύνολα για «πλήρωσαν παραπάνω» — καθαροί, χωρίς βάση. */
+import type { SuspectPair } from './overpay-matches-core';
+
+export type { SuspectPair } from './overpay-matches-core';
 
 export type OverpayProject = {
   prjc: number | null;
@@ -31,6 +34,8 @@ export type OverpayTotals = {
 };
 
 export type OverpaymentsReport = {
+  /** Υποθέσεις «μήπως πληρώθηκε στο ένα όνομα και τιμολογήθηκε στο άλλο;». */
+  suspects: SuspectPair[];
   /** Όσοι πλήρωσαν παραπάνω, από τη μεγαλύτερη διαφορά. */
   rows: OverpayRow[];
   /** Έργα με παραπάνω εισπράξεις απ’ ό,τι τιμολογήθηκε, ανεξάρτητα από τον πελάτη. */
