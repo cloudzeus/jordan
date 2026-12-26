@@ -16,8 +16,15 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { Pt } from '@/lib/floorplan/core';
-import type { CanvasWall, CanvasColumn } from '@/lib/floorplan/editor/interactions';
-import { distSqToSeg } from '@/lib/floorplan/editor/interactions';
+
+/** Τετράγωνο της απόστασης σημείου από ευθύγραμμο τμήμα — για το «πιάσιμο» γωνίας/ακμής. */
+function distSqToSeg(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  const ex = p.x - (a.x + t * dx), ey = p.y - (a.y + t * dy);
+  return ex * ex + ey * ey;
+}
 import { doorSwing, wallCaps, wallEdges, windowLines } from '@/lib/floorplan/openings-2d';
 
 export type ViewerRoom = { id: string; color: string; polygon: Pt[]; label: string; sub: string; anchor: Pt };
@@ -58,10 +65,6 @@ export type PlanViewerProps = {
   dimensions?: Array<{ id: string; a: Pt; b: Pt }>;
   /** Είδος ανοίγματος που σχεδιάζεται τώρα (χρώμα του «λάστιχου»). */
   openingKind?: ViewerOpening['kind'];
-  /** Layer v2 (beta): διανυσματικοί τοίχοι ως επιλέξιμες οντότητες (px), με χρώμα τύπου. */
-  vectorWalls?: CanvasWall[];
-  /** Layer v2 (beta): κολώνες ως ορθογώνια (px). */
-  columns?: CanvasColumn[];
   draft: Pt[];
   tool: ViewerTool;
   /** Μήκος σε px → κείμενο (π.χ. «3,42 m») για τη ζωντανή ένδειξη στο σχέδιο. */
@@ -138,7 +141,7 @@ function inside(p: Pt, pts: Pt[]) {
 }
 
 export function PlanViewer(props: PlanViewerProps) {
-  const { image, w, h, wallsOverlay, showWalls, rooms, selectedId, dividers, calibration, openings, dimensions, pins, draft, tool, fitKey, formatLength, netDevices, netCables, vectorWalls, columns, editWalls, zoomInKey, zoomOutKey, zoomFitKey } = props;
+  const { image, w, h, wallsOverlay, showWalls, rooms, selectedId, dividers, calibration, openings, dimensions, pins, draft, tool, fitKey, formatLength, netDevices, netCables, editWalls, zoomInKey, zoomOutKey, zoomFitKey } = props;
   const host = React.useRef<HTMLDivElement | null>(null);
   const labelsEl = React.useRef<HTMLDivElement | null>(null);
   const tipEl = React.useRef<HTMLDivElement | null>(null);
@@ -743,36 +746,9 @@ export function PlanViewer(props: PlanViewerProps) {
       c.layers.lines.add(line(calibration, Z.divider, '#F59E0B', 3));
       c.layers.lines.add(dots(calibration, Z.divider + 0.1, 10));
     }
-    // Layer v2 (beta): διανυσματικοί τοίχοι — αρχιτεκτονική απόδοση με δύο offset γραμμές στο
-    // πραγματικό πάχος και «καπέλες» στα άκρα. Επιλεγμένος: κυανή κεντρική γραμμή.
-    for (const vw of vectorWalls ?? []) {
-      const thick = Math.max(2, vw.thicknessPx);
-      const { a1, b1, a2, b2 } = wallEdges(vw.a, vw.b, thick);
-      c.layers.lines.add(line([a1, b1], Z.divider + 0.06, vw.color, 2, { world: true }));
-      c.layers.lines.add(line([a2, b2], Z.divider + 0.06, vw.color, 2, { world: true }));
-      for (const cap of wallCaps(vw.a, vw.b, thick)) c.layers.lines.add(line(cap, Z.divider + 0.06, vw.color, 2, { world: true }));
-      if (vw.selected) c.layers.lines.add(line([vw.a, vw.b], Z.divider + 0.08, '#22D3EE', 3));
-    }
     // v2 (beta): λαβές στα άκρα και στο κέντρο των επιλεγμένων τοίχων (σύρσιμο → onWallEnd/onWallMove).
     for (const ew of editWalls ?? []) c.layers.lines.add(dots([ew.a, ew.b, mid(ew.a, ew.b)], Z.divider + 0.12, 12, c.vdot));
-    // v2 (beta): κολώνες — ορθογώνιο περίγραμμα + γέμισμα όταν είναι επιλεγμένη.
-    for (const col of columns ?? []) {
-      const hw = col.widthPx / 2, hd = col.depthPx / 2;
-      const rad = (col.rotationDeg * Math.PI) / 180;
-      const cos = Math.cos(rad), sin = Math.sin(rad);
-      const corners: Pt[] = [
-        { x: col.x + (-hw * cos - -hd * sin), y: col.y + (-hw * sin + -hd * cos) },
-        { x: col.x + (hw * cos - -hd * sin), y: col.y + (hw * sin + -hd * cos) },
-        { x: col.x + (hw * cos - hd * sin), y: col.y + (hw * sin + hd * cos) },
-        { x: col.x + (-hw * cos - hd * sin), y: col.y + (-hw * sin + hd * cos) },
-      ];
-      c.layers.lines.add(line([...corners, corners[0]], Z.divider + 0.07, col.color, col.selected ? 3 : 2, { closed: true }));
-      if (col.selected) {
-        const shape = new THREE.Shape(corners.map((p) => new THREE.Vector2(p.x - w / 2, h / 2 - p.y)));
-        c.layers.lines.add(new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: col.color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide })));
-      }
-    }
-  }, [dividers, calibration, openings, dimensions, vectorWalls, columns, editWalls, image, w, h, toWorld, clear, line, dots]);
+  }, [dividers, calibration, openings, dimensions, editWalls, image, w, h, toWorld, clear, line, dots]);
 
   // Ηλεκτρολογικά & δίκτυο: κάλυψη AP / κάμερας (ημιδιαφανής) και διαδρομές καλωδίων.
   React.useEffect(() => {

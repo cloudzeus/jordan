@@ -3,7 +3,6 @@
 // Φόρμα «Νέο έργο» / προσφορά / σύμβαση. Αριστερά τα βήματα (πελάτης → κάτοψη & χώροι → υλικά →
 // περιγραφή → πληρωμές → συνεργεία), δεξιά μια σταθερή στήλη με πρόοδο, σύνολο, απόθεμα και αποθήκευση.
 // Οι χώροι της κάτοψης παράγουν δικές τους γραμμές (`roomId`) που ξαναϋπολογίζονται όταν αλλάξει υλικό.
-import { isNetworkKey, type NetworkLine } from '@/lib/floorplan/network';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -18,6 +17,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { RegistrySearch, type RegistryPick } from '@/components/admin/registry-search';
+import { isNetworkKey } from '@/lib/floorplan/network';
 import type { RoomMaterial } from '@/components/admin/floorplan/offer-panel';
 import type { FloorPlanOwner } from '@/components/admin/floorplan/floor-plan-dialog';
 import { cn } from '@/lib/utils';
@@ -41,7 +41,7 @@ import { CrewPicker, CustomerPicker, MicButton, type CrewOpt } from './editor/pi
 import { RoomsSection } from './editor/rooms-section';
 import { AreasSection, type EditorArea } from './editor/areas-section';
 import { WorkPanel } from './editor/work-panel';
-import { guessAreaKind } from '@/lib/contracts/areas-core';
+import { areaFromPlanRoom, guessAreaKind } from '@/lib/contracts/areas-core';
 import { PaymentsSection, type EditorMilestone, type PlanPreset } from './editor/payments-section';
 import { StockBadge, StockCard, useStock } from './editor/stock';
 import { BomSection } from './editor/bom';
@@ -406,28 +406,17 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
     void recalcRooms(rooms, ids);
     toast.success(`Το ίδιο υλικό σε ${ids.size} χώρ${ids.size === 1 ? 'ο' : 'ους'}`);
   };
-  const applyPlan = (r: { floorPlanId: string; title: string; rooms: PlanRoom[]; pins: PlanPin[]; network: NetworkLine[] }) => {
+  const applyPlan = (r: { floorPlanId: string; title: string; rooms: PlanRoom[]; pins: PlanPin[] }) => {
     up((p) => {
-      // Ηλεκτρολογικά & δίκτυο: οι γραμμές «net:…» αντικαθίστανται, αλλά κρατούν τιμή/έκπτωση/συνεργείο που είχε βάλει ο χρήστης.
-      const prev = new Map(p.lines.filter((l) => isNetworkKey(l.roomId)).map((l) => [l.roomId, l]));
-      const net: Line[] = r.network.map((n) => {
-        const o = prev.get(n.key);
-        return { uid: o?.uid ?? uid(), kind: n.kind, mtrl: o?.mtrl ?? null, code: o?.code ?? null, name: o?.name || n.name, unit: n.unit, qty: n.qty, unitPrice: o?.unitPrice ?? 0, discount: o?.discount ?? 0, notes: n.notes, partyKey: o?.partyKey ?? null, crewFee: o?.crewFee ?? null, roomId: n.key };
-      });
-      const kept = p.lines.filter((l) => !isNetworkKey(l.roomId) && (!l.roomId || r.rooms.some((x) => x.id === l.roomId)));
+      // Οι γραμμές «net:…» παλιών προσφορών μένουν ως έχουν — η κάτοψη δεν τις παράγει πια.
+      const kept = p.lines.filter((l) => isNetworkKey(l.roomId) || !l.roomId || r.rooms.some((x) => x.id === l.roomId));
       // Κάθε χώρος της κάτοψης γίνεται χώρος εφαρμογής, με τα τετραγωνικά της — όσοι λείπουν.
       const fresh = r.rooms
         .filter((room) => !p.areas.some((a) => a.roomId === room.id))
         .map((room) => ({ key: `new-${uid()}`, name: room.name, kind: guessAreaKind(room.name), floorM2: room.floorM2, wallsM2: room.wallsM2, roomId: room.id }));
-      const areas = [...p.areas.map((a) => {
-        const room = a.roomId ? r.rooms.find((x) => x.id === a.roomId) : null;
-        // Χώρος που ήρθε από παλιά προσφορά είναι ανώνυμος: παίρνει τώρα όνομα ΚΑΙ είδος από την κάτοψη.
-        if (!room) return a;
-        return { ...a, name: a.name || room.name, kind: a.name ? a.kind : guessAreaKind(room.name), floorM2: room.floorM2, wallsM2: room.wallsM2 };
-      }), ...fresh];
-      return { floorPlanId: r.floorPlanId, floorPlanTitle: r.title, rooms: r.rooms, pins: r.pins, lines: [...kept, ...net], areas };
+      const areas = [...p.areas.map((a) => areaFromPlanRoom(a, (a.roomId && r.rooms.find((x) => x.id === a.roomId)) || null)), ...fresh];
+      return { floorPlanId: r.floorPlanId, floorPlanTitle: r.title, rooms: r.rooms, pins: r.pins, lines: kept, areas };
     });
-    if (r.network.some((n) => n.kind === 'MATERIAL')) toast.message('Οι γραμμές ηλεκτρολογικών/δικτύου μπήκαν χωρίς τιμή — συμπλήρωσε τιμές ή διάλεξε είδος από το μητρώο.');
     void recalcRooms(r.rooms, null);
   };
   const unlinkPlan = () => {

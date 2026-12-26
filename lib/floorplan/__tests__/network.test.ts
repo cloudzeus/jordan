@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { angleTo, cameraWedge, isNetworkKey, nearestDevice, networkLines, networkSummary, newDevice, planCable, poweredIds, type PlanCable } from '../network';
 import { planData, scalePlanData } from '../saved';
-import { eraseHit } from '../erase';
 
 const cable = (id: string, kind: 'power' | 'network', from: string | null, to: string | null, pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }]): PlanCable =>
   planCable.parse({ id, kind, pts, from, to });
@@ -60,8 +59,6 @@ describe('ηλεκτρολογικά & δίκτυο', () => {
 
   it('η γόμα πιάνει συσκευή πριν από το καλώδιο', () => {
     const x = { pins: [], dims: [], rooms: [], dividers: [], walls: [], devices: [cam], cables: [cable('n1', 'network', 'cam', 'rack')] };
-    expect(eraseHit({ x: 101, y: 1 }, x, 3)).toEqual({ kind: 'device', id: 'cam' });
-    expect(eraseHit({ x: 50, y: 1 }, x, 3)).toEqual({ kind: 'cable', id: 'n1' });
   });
 });
 

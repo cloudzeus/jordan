@@ -70,7 +70,6 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/offer-requests', label: 'Αιτήματα προσφοράς', icon: FiInbox, permissions: ['projects.read'], badgeKey: 'offerRequests' },
       { href: '/admin/prospects', label: 'Δυνητικοί πελάτες', icon: FiUserPlus, permissions: ['projects.read'] },
       { href: '/admin/tasks', label: 'Εργασίες & Gantt', icon: FiCheckSquare, permissions: ['projects.read'] },
-      { href: '/admin/floorplans', label: 'Κατόψεις & σχέδια', icon: FiMap, permissions: ['projects.read'] },
       { href: '/admin/recipes', label: 'Συνταγές τοποθέτησης', icon: FiLayers, permissions: ['recipes.read'] },
       { href: '/admin/dynamic-offers', label: 'Δυναμικές προσφορές', icon: FiTrendingDown, permissions: ['dynamic_offers.read'] },
       { href: '/admin/order-requests', label: 'Αιτήματα παραγγελίας', icon: FiShoppingCart, permissions: ['order_requests.read'], badgeKey: 'orderRequests' },

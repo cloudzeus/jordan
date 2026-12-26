@@ -5,7 +5,6 @@ import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { type ColumnDef } from '@tanstack/react-table';
 import { FiRefreshCw, FiGlobe, FiUsers, FiFileText, FiMoreVertical, FiEdit3, FiShield, FiEye, FiFolder, FiFilePlus, FiRepeat, FiMessageSquare, FiClock, FiMap, FiUserPlus, FiExternalLink } from 'react-icons/fi';
 import dynamic from 'next/dynamic';
-import { CustomerOfferWizard } from '@/components/admin/floorplan/customer-offer-wizard';
 
 const FloorPlanDialog = dynamic(() => import('@/components/admin/floorplan/floor-plan-dialog').then((m) => m.FloorPlanDialog), { ssr: false });
 // Βαρύς διάλογος (ΑΑΔΕ, ΚΑΔ, VIES, εμπορικές κατηγορίες) — φορτώνεται μόνο όταν ανοίξει.
@@ -188,8 +187,6 @@ export function TradersView({
   /** Ανοιχτό παράθυρο τροποποίησης/εξακρίβωσης. */
   const [dialog, setDialog] = React.useState<{ trdr: number; mode: TraderDialogMode } | null>(null);
   /** Wizard «Νέα προσφορά» — μένει στη θέση του μετά το κλείσιμο, ώστε το εργαλείο κάτοψης να κρατά την κατάσταση. */
-  const [offerFor, setOfferFor] = React.useState<{ trdr: number; code: string; name: string } | null>(null);
-  const [offerOpen, setOfferOpen] = React.useState(false);
   const [planFor, setPlanFor] = React.useState<{ trdr: number; label: string } | null>(null);
   /** Καρτέλα για «Μετατροπή σε προμηθευτή/πιστωτή» (νέα καρτέλα του άλλου τύπου). */
   const [converting, setConverting] = React.useState<number | null>(null);
@@ -311,7 +308,7 @@ export function TradersView({
                 {canOffer && c.sodtype === 13 && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => { setOfferFor({ trdr: c.trdr, code: c.code, name: c.name }); setOfferOpen(true); }} className="text-(length:--fs-13)">
+                    <DropdownMenuItem onSelect={() => router.push(`/admin/projects/contracts/new?trdr=${c.trdr}`)} className="text-(length:--fs-13)">
                       <FiFilePlus aria-hidden className="mr-2 size-3.5" style={{ color: '#0E7490' }} /> Νέα προσφορά…
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setPlanFor({ trdr: c.trdr, label: `${c.code} · ${c.name}` })} className="text-(length:--fs-13)">
@@ -520,7 +517,6 @@ export function TradersView({
           open onOpenChange={(o) => { if (!o) setDialog(null); }}
         />
       )}
-      {offerFor && <CustomerOfferWizard key={offerFor.trdr} customer={offerFor} open={offerOpen} onOpenChange={setOfferOpen} />}
       {planFor && (
         <FloorPlanDialog
           key={planFor.trdr} owner={{ trdr: planFor.trdr }} projectLabel={planFor.label}

@@ -35,3 +35,31 @@ describe('αποθηκευμένη χαρτογράφηση', () => {
     expect(planData.safeParse({ v: 2, w: 1, h: 1, calib: null, rooms: [] }).success).toBe(false);
   });
 });
+
+// Η επιμέτρηση γράφει πια μόνο κλίμακα, χώρους και σημειώσεις — ό,τι έλειπε παίρνει προεπιλογή,
+// και οι τοίχοι παλιάς κάτοψης περνούν ανέπαφοι ώστε η αποθήκευση να μην τους σβήνει.
+describe('ό,τι γράφει η επιμέτρηση κάτοψης', () => {
+  const minimal = {
+    v: 1, w: 1200, h: 900, page: 1, pxPerM: null,
+    calib: { a: { x: 0, y: 0 }, b: { x: 120, y: 0 }, meters: 3 },
+    rooms: [{ id: 'r1', name: 'Σαλόνι', color: '#2F7FBF', polygon: [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }, { x: 0, y: 300 }], areaPx: 120_000, perimeterPx: 1400, manual: true }],
+    pins: [{ id: 'p1', x: 10, y: 20, text: 'καθαίρεση', photoFileIds: [] }],
+  };
+
+  it('περνά τον έλεγχο χωρίς τοίχους, ανοίγματα, συσκευές ή κολώνες', () => {
+    const d = planData.parse(minimal);
+    expect(d.rooms).toHaveLength(1);
+    expect(d.pins[0].text).toBe('καθαίρεση');
+    expect(d.drawnWalls).toEqual([]);
+    expect(d.devices).toEqual([]);
+    expect(d.columns).toEqual([]);
+    expect(roomSheet(d).floorM2).toBeCloseTo(75, 1);
+  });
+
+  it('κρατά τους τοίχους παλιάς κάτοψης όταν ξαναγράφεται', () => {
+    const walls = { on: true, heightM: 2.6, openings: [] };
+    const d = planData.parse({ ...minimal, rooms: [{ ...minimal.rooms[0], walls }] });
+    expect(d.rooms[0].walls).toEqual(walls);
+    expect(roomSheet(d).wallsM2).toBeGreaterThan(0);
+  });
+});
