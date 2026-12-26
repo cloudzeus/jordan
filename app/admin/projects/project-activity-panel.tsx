@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   FiRefreshCw, FiPackage, FiTool, FiFileText, FiAlertTriangle, FiSlash,
   FiShoppingCart, FiTrendingUp, FiArrowUpRight, FiArrowDownLeft, FiLayers, FiPlus, FiTrash2, FiTarget, FiMoreVertical,
+  FiBookOpen, FiShuffle,
 } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { confirmAction } from '@/components/ui/confirm-dialog';
@@ -13,6 +14,7 @@ import { ExpandableDocRow } from '@/components/admin/document-expand';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { ProjectActivity, ProjectDoc, ProjectMaterial } from '@/lib/project-activity';
 import type { BudgetLine } from '@/lib/project-budget';
+import { LedgerTab, MatchTab, LEDGER_TONE, MATCH_TONE } from './project-ledger-tabs';
 import { AddBudgetLineDialog } from './add-budget-line-dialog';
 import { ApplyRecipeDialog } from './apply-recipe-dialog';
 import { useProjectRefresh } from './project-events';
@@ -60,7 +62,9 @@ const toneOf = (sosource: number) => TONE[sosource] ?? NEUTRAL;
 const soft = (hex: string, pct = 10) => `color-mix(in srgb, ${hex} ${pct}%, var(--background))`;
 
 const ACCENT = '#0369A1';
-const TAB_TONE = { materials: '#B45309', services: '#7C3AED', docs: ACCENT } as const;
+const TAB_TONE = { materials: '#B45309', services: '#7C3AED', docs: ACCENT, ledger: LEDGER_TONE, match: MATCH_TONE } as const;
+/** Ενότητες με χρήμα: τιμολόγια και εισπράξεις/πληρωμές — ό,τι μπαίνει στην καρτέλα. */
+const MONEY = new Set([1251, 1351, 1412, 1413]);
 
 const TH = 'px-1.5 sm:px-2 py-1.5 text-left text-(length:--fs-10) font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap';
 const TD = 'px-1.5 sm:px-2 py-1.5 text-(length:--fs-12) align-top';
@@ -478,6 +482,8 @@ export function ProjectActivityPanel({ prjc, canManage = false, projectLabel }: 
   const purchased = new Map<number, number>();
   for (const m of data.materials) if (m.sosource === 1251) purchased.set(m.mtrl, (purchased.get(m.mtrl) ?? 0) + m.qty);
   const activeDocs = data.docs.filter((d) => !d.cancelled).length;
+  const ledgerDocs = data.docs.filter((d) => !d.cancelled && d.counts && MONEY.has(d.sosource)).length;
+  const matchItems = new Set(data.materials.filter((m) => m.sosource === 1251 || m.sosource === 1351).map((m) => m.mtrl)).size;
 
   return (
     <div className="space-y-3">
@@ -527,6 +533,12 @@ export function ProjectActivityPanel({ prjc, canManage = false, projectLabel }: 
           <TabsTrigger value="docs" className={TRIGGER} style={{ ['--tab-tone' as string]: TAB_TONE.docs }}>
             <TabLabel icon={FiFileText} label="Παραστατικά" count={activeDocs} tone={TAB_TONE.docs} />
           </TabsTrigger>
+          <TabsTrigger value="ledger" className={TRIGGER} style={{ ['--tab-tone' as string]: TAB_TONE.ledger }}>
+            <TabLabel icon={FiBookOpen} label="Καρτέλα" count={ledgerDocs} tone={TAB_TONE.ledger} />
+          </TabsTrigger>
+          <TabsTrigger value="match" className={TRIGGER} style={{ ['--tab-tone' as string]: TAB_TONE.match }}>
+            <TabLabel icon={FiShuffle} label="Αντιστοίχιση" count={matchItems} tone={TAB_TONE.match} />
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="materials" className="space-y-2">
           <BudgetSection prjc={prjc} lines={budgetMaterials} kind="materials" purchased={purchased} canManage={canManage} onAdd={() => setAdding('product')} onRecipe={() => setFromRecipe(true)} onDeleted={budget.reload} />
@@ -537,6 +549,8 @@ export function ProjectActivityPanel({ prjc, canManage = false, projectLabel }: 
           <MaterialsTable rows={services} kind="services" />
         </TabsContent>
         <TabsContent value="docs"><DocsTable rows={data.docs} /></TabsContent>
+        <TabsContent value="ledger"><LedgerTab docs={data.docs} /></TabsContent>
+        <TabsContent value="match"><MatchTab materials={data.materials} docs={data.docs} /></TabsContent>
       </Tabs>
 
       {canManage && (

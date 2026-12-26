@@ -57,6 +57,8 @@ export type ProjectMaterial = {
   docs: number;
   /** Τελευταία τιμή αγοράς (καθαρό κόστος μονάδας) από τα παραστατικά αγορών — όχι μόνο του έργου. */
   lastPurchase: { unitCost: number; date: string; fincode: string } | null;
+  /** Ανάλυση ανά παραστατικό (προσημασμένη, όπως και τα σύνολα) — για την αντιστοίχιση αγοράς/πώλησης. */
+  lines: { findoc: number; qty: number; value: number }[];
 };
 
 export type FamilyTotal = { sosource: number; family: string; docs: number; net: number; vat: number; total: number };
@@ -168,12 +170,14 @@ export async function fetchProjectActivity(prjc: number): Promise<ProjectActivit
         sosource: doc.sosource,
         family: doc.family,
         qty: 0, value: 0, docs: 0,
+        lines: [],
         docSet: new Set<number>(),
       };
       agg.set(key, e);
     }
     e.qty += sign * num(r.QTY1);
     e.value += sign * num(r.LINEVAL);
+    e.lines.push({ findoc: doc.findoc, qty: sign * num(r.QTY1), value: sign * num(r.LINEVAL) });
     e.docSet.add(doc.findoc);
   }
   // Κόστος από την ΤΕΛΕΥΤΑΙΑ αγορά του είδους σε όλη την εταιρία. Αν το SoftOne δεν απαντήσει,
