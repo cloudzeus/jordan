@@ -4572,3 +4572,18 @@ model ScheduledTaskRun {
 
   @@index([key, startedAt])
 }
+
+/// Αντιστοίχιση δελτίου αποστολής με ΕΡΓΟ, μόνο μέσα στην εφαρμογή: πολλά δελτία φεύγουν χωρίς PRJC
+/// και χωρίς έργο δεν ξέρεις τι μένει να τιμολογήσεις. Το SoftOne ΔΕΝ αλλάζει — η επιλογή ζει εδώ
+/// και τροφοδοτεί την αναφορά «Προς τιμολόγηση».
+model DeliveryProjectMatch {
+  findoc    Int      @id // FINDOC του δελτίου
+  prjc      Int // SoftoneProject.prjc
+  note      String?
+  userId    String?
+  userEmail String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([prjc])
+}

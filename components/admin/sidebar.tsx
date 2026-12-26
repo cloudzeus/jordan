@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FiMail, FiUserCheck,
   FiGrid, FiUsers, FiShield, FiKey, FiImage, FiChevronDown, FiList, FiTag, FiMaximize2, FiTrendingDown, FiShoppingCart,
-  FiActivity, FiSettings, FiFileText, FiInbox, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiBox, FiTool, FiFolder, FiAlertCircle, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMenu, FiX, FiFilePlus, FiClock,
+  FiActivity, FiSettings, FiFileText, FiInbox, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiBox, FiTool, FiFolder, FiAlertCircle, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMenu, FiX, FiFilePlus, FiClock, FiBarChart2,
 } from 'react-icons/fi';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { AirJordanIcon } from '@/components/assistant/air-jordan-icon';
@@ -95,6 +95,13 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/ocr/posted', label: 'Αναρτημένα SoftOne', icon: FiUploadCloud, permissions: ['ocr.read'] },
       { href: '/admin/ocr/templates', label: 'Πρότυπα εξαγωγής', icon: FiLayers, permissions: ['ocr.read'], exact: true },
       { href: '/admin/ocr/templates/jobs', label: 'Εργασίες σάρωσης', icon: FiPlayCircle, permissions: ['ocr.read'], badgeKey: 'activeJobs' },
+    ],
+  },
+  {
+    label: 'Αναφορές',
+    items: [
+      { href: '/admin/reports/purchases-to-sales', label: 'Αγορές → Πωλήσεις', icon: FiBarChart2, permissions: ['metadata.read'] },
+      { href: '/admin/reports/pending-invoicing', label: 'Προς τιμολόγηση', icon: FiFileText, permissions: ['metadata.read'] },
     ],
   },
   {

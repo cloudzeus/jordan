@@ -2,7 +2,7 @@ import type * as React from 'react';
 import {
   FiSettings,
   FiBookOpen, FiUser, FiUsers, FiShield, FiBriefcase, FiImage,
-  FiCpu, FiLayers, FiTag, FiActivity, FiHome, FiMapPin,
+  FiCpu, FiLayers, FiTag, FiActivity, FiHome, FiMapPin, FiBarChart2,
 } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
 import { AirJordanIcon } from '@/components/assistant/air-jordan-icon';
@@ -98,6 +98,12 @@ export const MODULE_META: Record<string, ModuleMeta> = {
     icon: FiBriefcase,
     gradientFrom: '#34d399', gradientTo: '#059669',
     accent: '#047857', accentSoft: '#d1fae5',
+  },
+  reports: {
+    label: 'Αναφορές', description: 'Τι αγοράσαμε, τι πουλήθηκε και τι μένει στο ράφι',
+    icon: FiBarChart2,
+    gradientFrom: '#fbbf24', gradientTo: '#f59e0b',
+    accent: '#b45309', accentSoft: '#fef3c7',
   },
   assistant: {
     label: 'Air Jordan', description: 'Ο βοηθός AI: ερωτήσεις με φωνή ή κείμενο για έργα, συναλλασσόμενους και υλικά',

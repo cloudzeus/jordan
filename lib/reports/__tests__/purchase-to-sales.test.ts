@@ -1,0 +1,243 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const db = {
+  softoneFindoc: { findMany: vi.fn() },
+  softoneMtrLine: { findMany: vi.fn() },
+  softoneItem: { findMany: vi.fn() },
+  softoneTrader: { findMany: vi.fn() },
+  softoneProject: { findMany: vi.fn() },
+  softoneUnit: { findMany: vi.fn() },
+  softoneDocSeries: { findMany: vi.fn() },
+  purchaseDocType: { findMany: vi.fn() },
+  contractLine: { findMany: vi.fn() },
+  softoneStock: { groupBy: vi.fn() },
+};
+vi.mock('@/lib/db', () => ({ prisma: db }));
+vi.mock('@/lib/softone-mirror/read', () => ({ docMirror: async () => ({ freshness: 'fresh', syncedAt: new Date('2026-12-26T08:00:00Z') }) }));
+
+const { purchaseToSalesReport } = await import('@/lib/reports/purchase-to-sales');
+
+const head = (findoc: number, sosource: number, series: string, trdr: number, prjc: number | null = null, day = '2026-03-01') => ({
+  findoc, fincode: `Α-${findoc}`, trnDate: new Date(`${day}T00:00:00Z`), sosource, series, trdr, prjc,
+});
+const line = (findoc: number, mtrl: number, qty1: number, netLineVal: number, prjc: number | null = null) => ({
+  findoc, mtrl, qty1, netLineVal, prjc,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.softoneItem.findMany.mockResolvedValue([
+    { mtrl: 10, code: 'Π001', name: 'Πλακάκι', unit1: '102', price: 30 },
+    { mtrl: 20, code: 'Π002', name: 'Βρύση', unit1: '101', price: 0 },
+  ]);
+  db.contractLine.findMany.mockResolvedValue([]);
+  db.softoneStock.groupBy.mockResolvedValue([]);
+  // Το είδος κρατά τον ΚΩΔΙΚΟ της μονάδας — η αναφορά δείχνει τη σύντμηση.
+  db.softoneUnit.findMany.mockResolvedValue([{ code: 101, shortcut: 'τεμ.' }, { code: 102, shortcut: 'm²' }]);
+  db.softoneTrader.findMany.mockResolvedValue([
+    { trdr: 1, name: 'Προμηθευτής ΑΕ' },
+    { trdr: 2, name: 'Πελάτης ΟΕ' },
+  ]);
+  db.softoneProject.findMany.mockResolvedValue([{ prjc: 7, code: 'Ε07', name: 'Βίλα Γλυφάδας' }]);
+  // Αγορές: τιμολόγιο + παραγγελία (δεν μετρά). Πωλήσεις: τιμολόγιο + προσφορά (δεν μετρά).
+  db.purchaseDocType.findMany.mockResolvedValue([
+    { code: '8061', name: 'Τιμολόγιο Αγοράς', section: 'Τιμολόγιο Αγοράς' },
+    { code: '8001', name: 'Παραγγελία Αγοράς', section: 'Παραγγελία Αγοράς' },
+    { code: '8161', name: 'Πιστωτικό Τιμολόγιο Αγοράς (ΔΑ)', section: 'Πιστωτικό Τιμολόγιο Αγοράς (ΔΑ)' },
+  ]);
+  db.softoneDocSeries.findMany.mockResolvedValue([
+    { code: '5061', name: 'Τιμολόγιο', section: null },
+    { code: '5001', name: 'Προσφορά', section: null },
+    { code: '5071', name: 'Απόδειξη Λιανικής Πώλησης', section: null },
+  ]);
+});
+
+describe('αναφορά «Αγορές → Πωλήσεις»', () => {
+  it('συνδέει αγορά και πώληση στο είδος, και κρατά πελάτη/έργο', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([
+      head(1, 1251, '8061', 1), // αγορά 100 m² × 10 €
+      head(2, 1351, '5061', 2, 7), // πώληση 40 m² × 25 €
+      head(3, 1351, '5001', 2), // προσφορά — δεν μετρά
+    ]);
+    db.softoneMtrLine.findMany.mockResolvedValue([
+      line(1, 10, 100, 1000),
+      line(2, 10, 40, 1000),
+      line(3, 10, 60, 2000),
+    ]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows).toHaveLength(1);
+    const row = r.rows[0];
+    expect(row).toMatchObject({
+      code: 'Π001', unit: 'm²', purchasedQty: 100, purchasedValue: 1000,
+      soldQty: 40, soldValue: 1000, state: 'partial', unitCost: 10,
+    });
+    expect(row.soldPct).toBeCloseTo(40);
+    expect(row.margin).toBe(600); // 1000 − 40×10
+    expect(row.stillOwnedValue).toBe(600);
+    expect(row.customers).toEqual(['Πελάτης ΟΕ']);
+    expect(row.purchaseProjects).toEqual([]);
+    expect(row.projects).toEqual(['Βίλα Γλυφάδας']);
+    // Η προσφορά δεν κινεί ποσότητα στο SoftOne — ούτε στις λίστες εμφανίζεται.
+    expect(row.saleLines).toHaveLength(1);
+    expect(row.saleLines[0].kind).toBe('invoice');
+    expect(r.totals).toMatchObject({ items: 1, byState: { none: 0, partial: 1, full: 0 }, soldValue: 1000 });
+  });
+
+  it('δεν μετρά παραγγελίες αγοράς και δείχνει «στο ράφι» ό,τι δεν πουλήθηκε', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1), head(2, 1251, '8001', 1)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 20, 5, 500), line(2, 20, 5, 500)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0]).toMatchObject({ purchasedQty: 5, purchasedValue: 500, soldQty: 0, state: 'none', margin: 0 });
+    expect(r.totals.byState.none).toBe(1);
+  });
+
+  it('το υπόλοιπο κρατά το έργο για το οποίο αγοράστηκε', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 20, 5, 500)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0]).toMatchObject({ state: 'none', purchaseProjects: ['Βίλα Γλυφάδας'] });
+  });
+
+  it('πιστωτικό με επιστροφή υλικού αφαιρεί ποσότητα και αξία από την αγορά', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1), head(2, 1251, '8161', 1)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 20, 10, 1000), line(2, 20, 4, 400)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0]).toMatchObject({ purchasedQty: 6, purchasedValue: 600, unitCost: 100 });
+  });
+
+  it('είδος που πουλήθηκε χωρίς αγορά στον καθρέφτη δεν μπαίνει στην αναφορά', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(2, 1351, '5061', 2)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(2, 10, 3, 300)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows).toHaveLength(0);
+    expect(r.totals.items).toBe(0);
+  });
+
+  it('η απόδειξη λιανικής μετρά σαν πώληση — οι περισσότερες πωλήσεις γίνονται έτσι', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1), head(2, 1351, '5071', 2)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 10, 100), line(2, 10, 10, 250)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0]).toMatchObject({ soldQty: 10, soldValue: 250, state: 'full' });
+    expect(r.rows[0].saleLines).toHaveLength(1);
+  });
+
+  it('το φίλτρο οικονομικού έτους κόβει τα παραστατικά άλλης χρονιάς', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([
+      head(1, 1251, '8061', 1, null, '2025-05-01'),
+      head(2, 1251, '8061', 1, null, '2026-05-01'),
+    ]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 20, 4, 400), line(2, 20, 6, 600)]);
+
+    const all = await purchaseToSalesReport();
+    expect(all.years).toEqual([2026, 2025]);
+    expect(all.year).toBeNull();
+    expect(all.rows[0].purchasedQty).toBe(10);
+
+    const y2025 = await purchaseToSalesReport({ year: 2025 });
+    expect(y2025.year).toBe(2025);
+    expect(y2025.rows[0]).toMatchObject({ purchasedQty: 4, purchasedValue: 400 });
+    // Το υπόλοιπο ανά έργο είναι σωρευτικό: δεν φουσκώνει όταν στενεύει το έτος.
+    expect(y2025.rows[0].remainders).toEqual([]);
+    // Έτος που δεν υπάρχει στον καθρέφτη αγνοείται.
+    expect((await purchaseToSalesReport({ year: 1999 })).year).toBeNull();
+  });
+
+  it('το υπόλοιπο έργου μετρά όλη τη χρήση, όχι μόνο το επιλεγμένο έτος', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([
+      head(1, 1251, '8061', 1, 7, '2025-05-01'), // αγορά 100 για το έργο, πέρσι
+      head(2, 1351, '5061', 2, 7, '2026-05-01'), // τιμολογήθηκαν φέτος
+    ]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 100, 1000), line(2, 10, 100, 3000)]);
+
+    // Με φίλτρο 2025 η πώληση είναι εκτός έτους — η εκκρεμότητα όμως έχει κλείσει.
+    const y2025 = await purchaseToSalesReport({ year: 2025 });
+    expect(y2025.rows[0]).toMatchObject({ purchasedQty: 100, soldQty: 0, suggestedValue: 0 });
+    expect(y2025.rows[0].remainders).toEqual([]);
+  });
+
+  it('ανά έργο: τι μένει να τιμολογηθεί και σε τι τιμή', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([
+      head(1, 1251, '8061', 1, 7), // αγορά 100 m² για το έργο
+      head(2, 1351, '5061', 2, 7), // τιμολογήθηκαν 30 m² στο έργο
+    ]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 100, 1000), line(2, 10, 30, 900)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0].remainders).toHaveLength(1);
+    expect(r.rows[0].remainders[0]).toMatchObject({
+      prjc: 7, label: 'Βίλα Γλυφάδας', boughtQty: 100, invoicedQty: 30, openQty: 70,
+      openCost: 700, suggestedPrice: 30, priceSource: 'catalog', suggestedValue: 2100,
+    });
+    expect(r.rows[0]).toMatchObject({ openQty: 70, suggestedValue: 2100 });
+    expect(r.totals.suggestedValue).toBe(2100);
+  });
+
+  it('ό,τι είναι ακόμη στην αποθήκη βγαίνει από την εκκρεμότητα', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7), head(2, 1351, '5061', 2, 7)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 100, 1000), line(2, 10, 30, 900)]);
+    db.softoneStock.groupBy.mockResolvedValue([{ mtrl: 10, _sum: { qty: 50 } }]);
+
+    const r = await purchaseToSalesReport();
+    // 100 αγορές − 30 τιμολογημένα = 70, μείον 50 που κάθονται ακόμη στην αποθήκη.
+    expect(r.rows[0].remainders[0]).toMatchObject({ inStock: 50, openQty: 20, suggestedValue: 600 });
+    expect(r.rows[0]).toMatchObject({ openQty: 20, suggestedValue: 600 });
+  });
+
+  it('αρνητικό απόθεμα δεν μεγαλώνει την εκκρεμότητα, και το απόθεμα μοιράζεται αναλογικά', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7), head(2, 1251, '8061', 1, 8)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 30, 300), line(2, 10, 10, 100)]);
+    db.softoneStock.groupBy.mockResolvedValue([{ mtrl: 10, _sum: { qty: -20 } }]);
+
+    const neg = await purchaseToSalesReport();
+    expect(neg.rows[0].remainders.map((x) => x.openQty).sort((a, b) => a - b)).toEqual([10, 30]);
+
+    db.softoneStock.groupBy.mockResolvedValue([{ mtrl: 10, _sum: { qty: 20 } }]);
+    const r = await purchaseToSalesReport();
+    // 20 τεμ. αποθέματος σε υπόλοιπα 30 και 10 → 15 και 5, άρα μένουν 15 και 5.
+    expect(r.rows[0].remainders.map((x) => x.inStock).sort((a, b) => a - b)).toEqual([5, 15]);
+    expect(r.rows[0].openQty).toBe(20);
+  });
+
+  it('η τιμή της σύμβασης του έργου νικά τον τιμοκατάλογο στην πρόταση', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 10, 100)]);
+    db.contractLine.findMany.mockResolvedValue([
+      { mtrl: 10, unitPrice: 50, discount: 20, contract: { prjc: 7, stage: 'CONTRACT', updatedAt: new Date('2026-02-01') } },
+    ]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0].remainders[0]).toMatchObject({ suggestedPrice: 40, priceSource: 'contract', suggestedValue: 400 });
+  });
+
+  it('αγορά χωρίς έργο είναι απόθεμα, όχι εκκρεμότητα τιμολόγησης', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 20, 5, 500)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0].remainders).toEqual([]);
+    expect(r.rows[0]).toMatchObject({ suggestedValue: 0, openQty: 0, stillOwnedValue: 500 });
+  });
+
+  it('έργο χωρίς τιμοκατάλογο και χωρίς πώληση δίνει πρόταση χωρίς τιμή', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 20, 5, 500)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0].remainders[0]).toMatchObject({ prjc: 7, openQty: 5, priceSource: 'none', suggestedValue: null });
+    expect(r.rows[0].suggestedValue).toBe(0);
+  });
+
+  it('πλήρης πώληση με ανοχή στρογγυλοποίησης μετρά ως «πουλήθηκε»', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1), head(2, 1351, '5061', 2)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 10, 100), line(2, 10, 9.9995, 150)]);
+
+    const r = await purchaseToSalesReport();
+    expect(r.rows[0].state).toBe('full');
+  });
+});
