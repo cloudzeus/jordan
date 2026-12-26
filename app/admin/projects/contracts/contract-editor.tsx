@@ -672,6 +672,21 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
   const workArea = work?.areaKey ? s.areas.find((a) => a.key === work.areaKey) ?? null : null;
   const workLines = work ? s.lines.filter((l) => l.taskKey === work.key) : [];
   const workLinesNode = work ? <div className="@container">{lineHead}<ul className="divide-y divide-border">{workLines.map(lineRow)}</ul></div> : null;
+  // ΤΟ ΠΕΔΙΟ ΜΠΑΙΝΕΙ ΟΠΟΥ ΕΙΝΑΙ ΤΟ ΚΟΥΜΠΙ. Όσο σχεδιαζόταν μόνο εδώ, στο επίπεδο της ενότητας, το
+  // «Υλικό» μέσα σε μια ανοιχτή εργασία το άνοιγε 587px πιο κάτω — κάτω από την «Τεχνογνωσία»,
+  // εκτός οθόνης: ο χρήστης δεν έβλεπε λίστα και έγραφε στο διπλανό πεδίο «Περιγραφή».
+  const registryNode = adding ? (
+    <div className="mb-3 flex items-end gap-2 rounded-md border border-dashed border-border p-3">
+      <div className="min-w-0 flex-1">
+        <RegistrySearch
+          kind={adding} id="c-registry" autoFocus
+          label={adding === 'product' ? 'Υλικό' : 'Υπηρεσία'}
+          onPick={(p) => addItem(p, adding === 'product' ? 'MATERIAL' : 'SERVICE')}
+        />
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(null)} aria-label="Κλείσιμο αναζήτησης"><FiX className="size-4" /></Button>
+    </div>
+  ) : null;
   const workRecipeId = work?.material?.type === 'recipe' ? work.material.recipeId : null;
   const workKind = workRecipeId ? (recipes ?? []).find((r) => r.id === workRecipeId)?.kind ?? null : null;
   // Η σύνοψη κάθε εργασίας για τη λίστα των χώρων: ποσό, γραμμές, συνεργείο, προβλήματα.
@@ -890,7 +905,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
             <WorkPanel
               work={work} area={workArea} areas={s.areas}
               lines={workLines.map((l) => ({ uid: l.uid, mtrl: l.mtrl, name: l.name, qty: l.qty, unit: l.unit, net: lineNet(l) }))}
-              linesNode={workLinesNode}
+              linesNode={workLinesNode} registryNode={registryNode}
               parties={s.parties.map((x) => ({ key: x.key, name: x.name }))}
               offerScope={s.offerScope} contractId={initial?.id ?? null} readOnly={ro}
               materialKind={workKind}
@@ -953,14 +968,7 @@ export function ContractEditor({ initial, staff, readOnly = false, customer = nu
               </div>
             ) : null;
           })()}
-          {adding && (
-            <div className="mb-3 flex items-end gap-2 rounded-md border border-dashed border-border p-3">
-              <div className="min-w-0 flex-1">
-                <RegistrySearch kind={adding} id="c-registry" label={adding === 'product' ? 'Υλικό' : 'Υπηρεσία'} onPick={(p) => addItem(p, adding === 'product' ? 'MATERIAL' : 'SERVICE')} />
-              </div>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(null)} aria-label="Κλείσιμο αναζήτησης"><FiX className="size-4" /></Button>
-            </div>
-          )}
+          {!work && registryNode}
           {s.lines.length === 0 ? (
             s.rooms.length ? null : <p className="mt-2 text-center text-(length:--fs-12) text-muted-foreground">Χωρίς κάτοψη: πατήστε «Προσθήκη» για υλικά και εργασίες.</p>
           ) : (

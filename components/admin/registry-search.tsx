@@ -57,12 +57,15 @@ export function RegistrySearch({
   id = 'registry-search',
   category,
   initialQuery,
+  autoFocus,
 }: {
   kind: RegistryKind;
   onPick: (pick: RegistryPick) => void | Promise<void>;
   disabled?: boolean;
   label?: string;
   id?: string;
+  /** Εστίαση μόλις εμφανιστεί — και επειδή το focus φυλλομετρά, ανοίγει αμέσως η λίστα. */
+  autoFocus?: boolean;
   /** Μόνο για `lineitem`: MTRCATEGORY που στενεύει την αναζήτηση σε μία κατηγορία δαπάνης. */
   category?: number | null;
   /** Λέξη με την οποία ξεκινά η αναζήτηση (π.χ. «καύσιμα» από την κατηγορία που διάλεξε ο χρήστης). */
@@ -184,6 +187,7 @@ export function RegistrySearch({
           id={id}
           value={q}
           disabled={disabled}
+          autoFocus={autoFocus}
           onFocus={() => setOpen(true)}
           onChange={(e) => { setQ(e.target.value); setOpen(true); }}
           onKeyDown={(e) => {

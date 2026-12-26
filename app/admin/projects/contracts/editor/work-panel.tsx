@@ -39,7 +39,7 @@ const CHECK_TONE: Record<WorkCheck['level'], string> = {
 };
 
 export function WorkPanel({
-  work, area, areas, lines, linesNode, parties, offerScope, contractId, readOnly, materialKind,
+  work, area, areas, lines, linesNode, registryNode, parties, offerScope, contractId, readOnly, materialKind,
   onPatch, onBack, onAddFromRecipe, onAddFromRegistry, onAddFree, onAddSupervision,
 }: {
   work: EditorTask;
@@ -50,6 +50,8 @@ export function WorkPanel({
   lines: WorkLine[];
   /** Οι γραμμές όπως τις ζωγραφίζει ο επεξεργαστής (ίδιο row με τα υπόλοιπα βήματα). */
   linesNode: React.ReactNode;
+  /** Η αναζήτηση μητρώου, ΜΕΣΑ στο κουτί: το κουμπί που την ανοίγει είναι εδώ, όχι στη σελίδα. */
+  registryNode?: React.ReactNode;
   parties: { key: string; name: string }[];
   offerScope: string;
   contractId: string | null;
@@ -304,6 +306,7 @@ export function WorkPanel({
             </>
           )}
         </div>
+        {registryNode && <div className="px-3 pt-3">{registryNode}</div>}
         {lines.length === 0
           ? <p className="py-6 text-center text-(length:--fs-12) text-muted-foreground">Διάλεξε συνταγή τοποθέτησης — φέρνει μαζί κόλλα, αρμόστοκο και αστάρι.</p>
           : <div className="px-3 pb-1">{linesNode}</div>}
