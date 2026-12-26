@@ -241,3 +241,37 @@ describe('αναφορά «Αγορές → Πωλήσεις»', () => {
     expect(r.rows[0].state).toBe('full');
   });
 });
+
+describe('διπλοκαταχωρημένα είδη', () => {
+  it('ίδιο προϊόν σε δύο κωδικούς: η γραμμή σημαδεύεται και το υπόλοιπο δείχνει τον αδελφό κωδικό', async () => {
+    // Π003 αγοράζει για το έργο χωρίς να τιμολογεί· Π004 (ίδιο όνομα) τιμολογεί στο ΙΔΙΟ έργο.
+    db.softoneItem.findMany.mockResolvedValue([
+      { mtrl: 30, code: 'Π003', name: 'ZELLIGE NATURAL 10x10', unit1: '101', price: 5 },
+      { mtrl: 31, code: 'Π004', name: 'Zellige natural 10x10', unit1: '101', price: 5 },
+    ]);
+    db.softoneFindoc.findMany.mockResolvedValue([
+      head(1, 1251, '8061', 1, 7), // αγορά 100 στον Π003 για το έργο
+      head(2, 1351, '5061', 2, 7), // πώληση 100 στον Π004, ίδιο έργο
+    ]);
+    db.softoneMtrLine.findMany.mockResolvedValue([
+      { ...line(1, 30, 100, 500, 7), sodtype: 51, findocs: null },
+      { ...line(2, 31, 100, 900, 7), sodtype: 51, findocs: null },
+    ]);
+
+    const { rows } = await purchaseToSalesReport();
+    const bought = rows.find((r) => r.code === 'Π003')!;
+    expect(bought.family?.members.map((m) => m.code).sort()).toEqual(['Π003', 'Π004']);
+    expect(bought.family?.reason).toBe('name');
+    // Το υπόλοιπο μένει ανοιχτό στον Π003, αλλά λέει ότι ο Π004 τιμολόγησε ήδη στο ίδιο έργο.
+    expect(bought.remainders[0].openQty).toBe(100);
+    expect(bought.remainders[0].siblingInvoiced).toEqual([{ code: 'Π004', qty: 100 }]);
+  });
+
+  it('είδος χωρίς δίδυμο δεν παίρνει σήμανση', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([{ ...line(1, 10, 10, 100), sodtype: 51, findocs: null }]);
+    const { rows } = await purchaseToSalesReport();
+    expect(rows[0].family).toBeUndefined();
+    expect(rows[0].remainders.every((r) => !r.siblingInvoiced)).toBe(true);
+  });
+});

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import Link from 'next/link';
-import { FiShoppingCart, FiTrendingUp, FiArchive, FiUsers, FiBriefcase, FiFileText, FiCalendar } from 'react-icons/fi';
+import { FiShoppingCart, FiTrendingUp, FiArchive, FiUsers, FiBriefcase, FiFileText, FiCalendar, FiAlertTriangle } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -15,6 +15,7 @@ import {
   type ReportLine, type SoldFilter,
 } from '@/lib/reports/purchase-to-sales-core';
 import { PRICE_SOURCE_LABEL, PRICE_SOURCE_TONE } from '@/lib/reports/pending-invoicing-core';
+import { FAMILY_REASON_LABEL } from '@/lib/reports/item-families-core';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
 const eur0 = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -39,6 +40,7 @@ const NUM = 'text-right tabular-nums whitespace-nowrap';
 export function PurchaseToSalesReport({ report }: { report: Report }) {
   const { rows, years, year } = report;
   const [tab, setTab] = React.useState<SoldFilter>('all');
+  const dupCount = React.useMemo(() => rows.filter((r) => r.family).length, [rows]);
 
   const byTab = React.useMemo(() => {
     const m = new Map<SoldFilter, PurchaseToSalesRow[]>(SOLD_STATES.map((s) => [s, [] as PurchaseToSalesRow[]]));
@@ -66,9 +68,20 @@ export function PurchaseToSalesReport({ report }: { report: Report }) {
       id: 'name', accessorFn: (r) => `${r.name} ${r.suppliers.join(' ')} ${r.customers.join(' ')} ${r.projects.join(' ')} ${r.purchaseProjects.join(' ')}`, header: 'Προϊόν',
       cell: ({ row }) => (
         <span className="block min-w-0">
-          <span className="block truncate font-medium" title={row.original.name}>{row.original.name}</span>
+          <span className="block truncate font-medium" title={row.original.name}>
+            {row.original.family && (
+              <FiAlertTriangle
+                className="mr-1 inline size-3 shrink-0 align-[-1px]"
+                style={{ color: TONE.warn }}
+                aria-hidden
+              />
+            )}
+            {row.original.name}
+          </span>
           <span className="block truncate text-(length:--fs-11) text-muted-foreground">
-            {row.original.suppliers.length ? `από ${row.original.suppliers.join(' · ')}` : 'χωρίς προμηθευτή'}
+            {row.original.family
+              ? `το ίδιο προϊόν και σε ${row.original.family.members.length - 1} ακόμη ${row.original.family.members.length === 2 ? 'κωδικό' : 'κωδικούς'} — δες το αναλυτικό`
+              : row.original.suppliers.length ? `από ${row.original.suppliers.join(' · ')}` : 'χωρίς προμηθευτή'}
           </span>
         </span>
       ),
@@ -213,6 +226,16 @@ export function PurchaseToSalesReport({ report }: { report: Report }) {
           <YearChip active={year == null} href="?">Όλα</YearChip>
           {years.map((y) => <YearChip key={y} active={year === y} href={`?year=${y}`}>{y}</YearChip>)}
         </div>
+        {/* Διπλοκαταχωρημένα: ο χρήστης πρέπει να ξέρει ότι κάποιες γραμμές δεν διαβάζονται μόνες τους. */}
+        {dupCount > 0 && (
+          <span
+            className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-(length:--fs-11)"
+            style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D`, color: TONE.warn }}
+            title="Το ίδιο προϊόν υπάρχει σε περισσότερους κωδικούς, με τις αγορές στον έναν και τις πωλήσεις στον άλλον."
+          >
+            <FiAlertTriangle className="size-3" aria-hidden /> {dupCount} είδη σε διπλό κωδικό
+          </span>
+        )}
         {/* Υπόμνημα: το χρώμα σημαίνει το ίδιο σε όλη την οθόνη. */}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-(length:--fs-10) text-muted-foreground">
           <Legend tone={TONE.bad}>δεν τιμολογήθηκε</Legend>
@@ -306,6 +329,8 @@ function ItemDetail({ row }: { row: PurchaseToSalesRow }) {
         <span className="text-muted-foreground">Τελευταία αγορά <strong className="font-semibold text-foreground tabular-nums">{fmtDate(row.lastPurchase)}</strong></span>
       </div>
 
+      {row.family && <FamilyWarning row={row} />}
+
       <RemainderTable row={row} />
 
       {(row.customers.length > 0 || row.projects.length > 0) && (
@@ -344,6 +369,58 @@ function ItemDetail({ row }: { row: PurchaseToSalesRow }) {
  * Το κέντρο του pivot: ανά ΕΡΓΟ, τι αγοράστηκε για αυτό, τι τιμολογήθηκε σε αυτό, τι μένει — και η
  * πρόταση τιμολόγησης για το υπόλοιπο, με την πηγή της τιμής.
  */
+/**
+ * Το ίδιο προϊόν σε δύο κωδικούς, με τις αγορές στον έναν και τις πωλήσεις στον άλλον: τα νούμερα
+ * της γραμμής είναι σωστά αλλά παραπλανητικά. Δείχνουμε τι λέει η οικογένεια μαζί.
+ */
+function FamilyWarning({ row }: { row: PurchaseToSalesRow }) {
+  const f = row.family!;
+  const others = f.members.filter((m) => m.mtrl !== row.mtrl);
+  return (
+    <div className="rounded-md border p-2" style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D` }}>
+      <p className="flex items-start gap-1.5 text-(length:--fs-12)">
+        <FiAlertTriangle className="mt-0.5 size-3.5 shrink-0" style={{ color: TONE.warn }} aria-hidden />
+        <span>
+          <strong className="font-semibold">Το ίδιο προϊόν υπάρχει και σε {others.length === 1 ? 'άλλον κωδικό' : `${others.length} ακόμη κωδικούς`}</strong>{' '}
+          <span className="text-muted-foreground">({FAMILY_REASON_LABEL[f.reason]})</span> — οι αγορές γράφονται στον έναν και οι
+          πωλήσεις στον άλλον, οπότε τα σύνολα αυτής της γραμμής μόνα τους παραπλανούν.
+        </span>
+      </p>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[26rem] border-separate border-spacing-0 text-(length:--fs-12)">
+          <thead>
+            <tr>
+              <th className={TH}>Κωδικός</th>
+              <th className={TH}>Είδος</th>
+              <th className={cn(TH, NUM)}>Αγορές</th>
+              <th className={cn(TH, NUM)}>Πωλήσεις</th>
+            </tr>
+          </thead>
+          <tbody>
+            {f.members.map((m) => (
+              <tr key={m.mtrl} className={m.mtrl === row.mtrl ? 'bg-muted/40' : undefined}>
+                <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>{m.code}</td>
+                <td className={cn(TD, 'max-w-[18rem] truncate')} title={m.name}>{m.name}</td>
+                <td className={cn(TD, NUM, m.side === 'sell' ? 'text-muted-foreground' : undefined)}>
+                  {m.purchasedValue > 0 ? eur.format(m.purchasedValue) : DASH}
+                </td>
+                <td className={cn(TD, NUM, m.side === 'buy' ? 'text-muted-foreground' : undefined)}>
+                  {m.soldValue > 0 ? eur.format(m.soldValue) : DASH}
+                </td>
+              </tr>
+            ))}
+            <tr>
+              <td className={cn(TD, 'font-semibold')} colSpan={2}>Μαζί</td>
+              <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(f.purchasedValue)}</td>
+              <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(f.soldValue)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function RemainderTable({ row }: { row: PurchaseToSalesRow }) {
   if (row.remainders.length === 0) {
     return (
@@ -382,6 +459,16 @@ function RemainderTable({ row }: { row: PurchaseToSalesRow }) {
                       <span className="size-2 shrink-0 rounded-full" style={{ background: tone }} aria-hidden />
                       <span className="block max-w-[16rem] truncate" title={r.label}>{r.label}</span>
                     </span>
+                    {/* Το ίδιο έργο έχει ήδη τιμολογηθεί στον αδελφό κωδικό: μην το κόψεις δεύτερη φορά. */}
+                    {r.siblingInvoiced?.length ? (
+                      <span className="mt-0.5 flex items-start gap-1 text-(length:--fs-10)" style={{ color: TONE.warn }}>
+                        <FiAlertTriangle className="mt-0.5 size-2.5 shrink-0" aria-hidden />
+                        <span>
+                          ήδη τιμολογημένο εδώ ως{' '}
+                          {r.siblingInvoiced.map((sb) => `${sb.code} (${qtyFmt.format(sb.qty)})`).join(', ')} — ίσως δεν εκκρεμεί
+                        </span>
+                      </span>
+                    ) : null}
                   </td>
                   <td className={cn(TD, NUM)}>{qtyFmt.format(r.boughtQty)} <span className="text-(length:--fs-10) text-muted-foreground">{row.unit ?? ''}</span></td>
                   <td className={cn(TD, NUM, 'text-muted-foreground')}>{r.invoicedQty ? qtyFmt.format(r.invoicedQty) : DASH}</td>

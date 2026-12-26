@@ -7,6 +7,7 @@
 // ΕΙΔΟΣ: ποσότητα που αγοράστηκε έναντι ποσότητας που πουλήθηκε, στη βασική μονάδα (QTY1).
 
 import type { PriceSource } from './pending-invoicing-core';
+import type { ItemFamily } from './item-families-core';
 
 /** Πόσο από το είδος έχει βγει σε πώληση. */
 export type SoldState = 'full' | 'partial' | 'none';
@@ -73,6 +74,11 @@ export type ProjectRemainder = {
   priceSource: PriceSource;
   /** `openQty × suggestedPrice`, ή `null` χωρίς τιμή. */
   suggestedValue: number | null;
+  /**
+   * Αδελφοί κωδικοί (ίδιο προϊόν, άλλη καταχώρηση) που ΕΧΟΥΝ ήδη τιμολογήσει σε ΑΥΤΟ το έργο.
+   * Όταν υπάρχουν, το υπόλοιπο είναι μάλλον ήδη τιμολογημένο στον άλλον κωδικό — μην το κόψεις δεύτερη φορά.
+   */
+  siblingInvoiced?: { code: string; qty: number }[];
 };
 
 export type PurchaseToSalesRow = {
@@ -104,6 +110,11 @@ export type PurchaseToSalesRow = {
   stillOwnedValue: number;
   /** Ανά έργο: τι μένει να τιμολογηθεί και σε τι τιμή. Φθίνουσα κατά αξία πρότασης. */
   remainders: ProjectRemainder[];
+  /**
+   * Συμπληρώνεται μόνο όταν το ίδιο προϊόν υπάρχει και σε άλλον κωδικό ΚΑΙ οι αγορές πάνε στον
+   * έναν ενώ οι πωλήσεις στον άλλον — τότε τα νούμερα της γραμμής, μόνα τους, παραπλανούν.
+   */
+  family?: ItemFamily;
   /** Άθροισμα των προτάσεων τιμολόγησης του είδους. */
   suggestedValue: number;
   /** Ποσότητα που μένει να τιμολογηθεί σε έργα/πελάτες. */

@@ -1,6 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
+import { buildFamilies } from './item-families-core';
 import { classifyPurchase, creditReturnsGoods, purchaseSeriesMap, PURCHASE_KIND_LABEL, type PurchaseKind } from '@/lib/purchase-kinds';
 import {
   LINES_PER_ITEM, soldStateOf, totalsOf,
@@ -267,6 +268,38 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
       moreLines: b.buy.dropped + b.sell.dropped,
       valueOnlyDocs: b.valueOnly,
     });
+  }
+
+  /**
+   * Το ίδιο προϊόν σε δύο κωδικούς, με τις αγορές στον έναν και τις πωλήσεις στον άλλον. Δεν
+   * ενώνουμε τα νούμερα — θα κρύβαμε το λάθος· σημαδεύουμε τη γραμμή για να μη διαβαστεί στραβά.
+   */
+  /*
+   * Τροφοδοτείται από ΟΛΑ τα είδη με κίνηση, όχι από τις γραμμές: τα είδη που μόνο πουλήθηκαν δεν
+   * γίνονται γραμμή (δεν έχουν αγορά να παρακολουθήσουμε), κι όμως αυτά ακριβώς είναι ο «άλλος
+   * κωδικός» που κρύβει τις πωλήσεις.
+   */
+  const families = buildFamilies(
+    [...buckets].map(([mtrl, b]) => ({
+      mtrl,
+      code: itemOf.get(mtrl)?.code ?? `#${mtrl}`,
+      name: itemOf.get(mtrl)?.name ?? `Είδος #${mtrl}`,
+      purchasedValue: round2(b.buy.value),
+      soldValue: round2(b.sell.value),
+    })),
+  );
+  for (const r of rows) {
+    const f = families.get(r.mtrl);
+    if (!f) continue;
+    r.family = f;
+    // Το υπόλοιπο μπορεί να έχει ήδη τιμολογηθεί στον αδελφό κωδικό: δείξ' το δίπλα στο έργο.
+    for (const rm of r.remainders) {
+      const sibs = f.members
+        .filter((m) => m.mtrl !== r.mtrl)
+        .map((m) => ({ code: m.code, qty: round2(byProject.get(m.mtrl)?.get(rm.prjc)?.invoiced ?? 0) }))
+        .filter((m) => m.qty > EPS);
+      if (sibs.length) rm.siblingInvoiced = sibs.sort((a, c) => c.qty - a.qty);
+    }
   }
 
   rows.sort((a, c) => c.purchasedValue - a.purchasedValue);
