@@ -17,8 +17,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /**
  * «Υπόλοιπα»: τι μας χρωστάνε οι πελάτες και τι χρωστάμε στους προμηθευτές, με παλαίωση.
  *
- * Χρέωση = τιμολόγια μείον πιστωτικά. Πληρωμή = οι εισπράξεις/πληρωμές του καθρέφτη. ΔΕΝ υπάρχει
- * άνοιγμα χρήσης: το υπόλοιπο είναι όσο δείχνουν τα παραστατικά που έχουμε κατεβάσει.
+ * Χρέωση = τιμολόγια μείον πιστωτικά. Πληρωμή = οι εισπράξεις/πληρωμές του καθρέφτη, που κρατά
+ * όλα τα παραστατικά του SoftOne από όλες τις χρήσεις — άρα το υπόλοιπο είναι σωρευτικό.
  */
 export async function balancesReport(today: Date = new Date()): Promise<BalancesReport> {
   const [heads, saleSeries, purchaseSeries, trdLines, traders, mirror] = await Promise.all([
@@ -99,6 +99,10 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
 
   const customers = rowsOf(13);
   const suppliers = rowsOf(12);
+  const since = heads.reduce<string | null>((min, h) => {
+    const day = h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null;
+    return day && (min == null || day < min) ? day : min;
+  }, null);
   return {
     customers,
     suppliers,
@@ -106,6 +110,7 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
     supplierTotals: balanceTotals(suppliers),
     customerCredit: creditOf(13),
     supplierCredit: creditOf(12),
+    since,
     asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,
   };
 }

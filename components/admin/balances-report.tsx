@@ -141,8 +141,8 @@ export function BalancesReport({ report }: { report: Report }) {
           </div>
           <p className="mt-1 text-(length:--fs-11) text-muted-foreground">
             Η παλαίωση δείχνει πόσο καιρό μένει απλήρωτο το κάθε ποσό: οι πληρωμές σβήνουν πρώτα τα
-            παλαιότερα παραστατικά. Τα υπόλοιπα βγαίνουν από τα παραστατικά του καθρέφτη, χωρίς
-            άνοιγμα χρήσης.
+            παλαιότερα παραστατικά. Τα υπόλοιπα είναι σωρευτικά, από όλες τις χρήσεις
+            {report.since ? ` (από ${new Date(`${report.since}T00:00:00`).toLocaleDateString('el-GR')})` : ''}.
           </p>
         </header>
         <Table rows={rows} totals={totals} owedBy={tab === 'customers' ? 'customer' : 'supplier'} />

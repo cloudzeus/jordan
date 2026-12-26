@@ -41,6 +41,8 @@ export type TreasuryReport = {
   /** Οι τελευταίες κινήσεις, νεότερη πρώτη. */
   recent: (CashMove & { account: string })[];
   totals: TreasuryTotals;
+  /** Η πρώτη κίνηση που υπάρχει: ο καθρέφτης κατεβάζει όλες τις χρήσεις, από την αρχή. */
+  since: string | null;
   asOf: string | null;
 };
 

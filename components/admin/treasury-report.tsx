@@ -20,7 +20,8 @@ const monthLabel = (m: string) => MONTH.format(new Date(`${m}-01T00:00:00`));
  * δείχνει αμέσως τους μήνες που βγήκαν περισσότερα απ’ όσα μπήκαν.
  */
 export function TreasuryReport({ report }: { report: Report }) {
-  const { totals, accounts, months, recent } = report;
+  const { totals, accounts, months, recent, since } = report;
+  const greekDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('el-GR');
   const [account, setAccount] = React.useState<number | null>(null);
   const peak = Math.max(1, ...months.map((m) => Math.max(m.deposits, m.withdrawals)));
   const moves = account == null ? recent : recent.filter((m) => m.account === accounts.find((a) => a.trdr === account)?.name);
@@ -31,7 +32,7 @@ export function TreasuryReport({ report }: { report: Report }) {
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Tile icon={<FiDollarSign className="size-3" />} label="Πρέπει να έχω" value={eur0.format(totals.balance)}
-          hint={`σε ${totals.accounts} λογαριασμούς`} tone={totals.balance >= 0 ? TONE.good : TONE.bad} />
+          hint={since ? `σε ${totals.accounts} λογαριασμούς, από ${greekDate(since)}` : `σε ${totals.accounts} λογαριασμούς`} tone={totals.balance >= 0 ? TONE.good : TONE.bad} />
         <Tile icon={<FiArrowDownCircle className="size-3" />} label="Καταθέσεις" value={eur0.format(totals.deposits)}
           hint="εισπράξεις από πελάτες" tone={TONE.good} />
         <Tile icon={<FiArrowUpCircle className="size-3" />} label="Αναλήψεις" value={eur0.format(totals.withdrawals)}
@@ -45,9 +46,9 @@ export function TreasuryReport({ report }: { report: Report }) {
         <header className="border-b px-2.5 py-2">
           <h2 className="text-(length:--fs-13) font-semibold">Λογαριασμοί</h2>
           <p className="mt-0.5 text-(length:--fs-11) text-muted-foreground">
-            Το υπόλοιπο είναι καταθέσεις μείον αναλήψεις <strong>από τις κινήσεις που έχουμε</strong> —
-            χωρίς άνοιγμα χρήσης. Σύγκρινέ το με το extrait της τράπεζας: η διαφορά είναι κινήσεις
-            που λείπουν ή δεν έχουν καταχωρηθεί.
+            Καταθέσεις μείον αναλήψεις, <strong>όλες οι κινήσεις από την αρχή</strong>
+            {since ? ` (${greekDate(since)})` : ''} και από όλες τις χρήσεις. Σύγκρινέ το με το
+            extrait της τράπεζας: η διαφορά είναι κινήσεις που δεν έχουν καταχωρηθεί στο ERP.
           </p>
         </header>
         <table className="w-full">

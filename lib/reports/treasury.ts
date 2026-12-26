@@ -13,9 +13,9 @@ const RECENT = 60;
 /**
  * «Ταμειακά»: τι πρέπει να έχει κάθε τράπεζα, τι μπήκε και τι βγήκε.
  *
- * Το υπόλοιπο βγαίνει ΜΟΝΟ από τις κινήσεις του καθρέφτη — δεν υπάρχει άνοιγμα χρήσης στο μητρώο
- * λογαριασμών. Είναι «τι λένε τα παραστατικά», όχι το extrait της τράπεζας: η σύγκριση των δύο
- * είναι ακριβώς ο λόγος που φτιάχτηκε η αναφορά.
+ * Ο καθρέφτης κατεβάζει ΟΛΑ τα παραστατικά του SoftOne, από όλες τις χρήσεις, οπότε το υπόλοιπο
+ * είναι σωρευτικό από την πρώτη κίνηση. Παραμένει «τι λένε τα παραστατικά»: η σύγκριση με το
+ * extrait της τράπεζας είναι ακριβώς ο λόγος που φτιάχτηκε η αναφορά.
  */
 export async function treasuryReport(): Promise<TreasuryReport> {
   const [heads, accounts, series, trdLines, traders, mirror] = await Promise.all([
@@ -100,5 +100,9 @@ export async function treasuryReport(): Promise<TreasuryReport> {
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.findoc - a.findoc)
     .slice(0, RECENT);
 
-  return { accounts: rows, months, recent, totals: treasuryTotals(rows), asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null };
+  const since = all.reduce<string | null>((min, m) => (m.date && (min == null || m.date < min) ? m.date : min), null);
+  return {
+    accounts: rows, months, recent, totals: treasuryTotals(rows), since,
+    asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,
+  };
 }

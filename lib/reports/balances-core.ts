@@ -46,6 +46,8 @@ export type BalancesReport = {
   /** Όσοι έχουν προκαταβολή αντί για οφειλή — το ανάποδο υπόλοιπο. */
   customerCredit: number;
   supplierCredit: number;
+  /** Το πρώτο παραστατικό που υπάρχει: ο καθρέφτης έχει όλες τις χρήσεις. */
+  since: string | null;
   asOf: string | null;
 };
 
