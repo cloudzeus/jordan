@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { type ColumnDef } from '@tanstack/react-table';
-import { FiRefreshCw, FiCheckCircle, FiCheckSquare } from 'react-icons/fi';
+import { FiRefreshCw, FiCheckCircle, FiCheckSquare, FiAlertTriangle } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -54,10 +54,13 @@ export function DocSeriesTabs({
   rows: initialRows,
   canManage,
   lastSync,
+  unknown = [],
 }: {
   rows: DocSeriesRecord[];
   canManage: boolean;
   lastSync: string | null;
+  /** Σειρές με παραστατικά που λείπουν από το μητρώο — διαγράφηκαν από το SoftOne. */
+  unknown?: { sosource: number; series: string; docs: number }[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -262,6 +265,30 @@ export function DocSeriesTabs({
 
   return (
     <div className="space-y-4 rounded-lg bg-neutral-8 p-3 sm:p-4">
+      {unknown.length > 0 && (
+        <div className="flex flex-wrap items-start gap-2 rounded-md border px-3 py-2" style={{ borderColor: '#B4530940', backgroundColor: '#B4530910' }}>
+          <FiAlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" style={{ color: '#B45309' }} />
+          <div className="min-w-0 space-y-1">
+            <p className="text-(length:--fs-12) font-semibold" style={{ color: '#B45309' }}>
+              {unknown.length} {unknown.length === 1 ? 'σειρά έχει' : 'σειρές έχουν'} παραστατικά αλλά λείπουν από το μητρώο
+            </p>
+            <p className="text-(length:--fs-11) text-muted-foreground">
+              Διαγράφηκαν από το SoftOne αφού εκδόθηκαν τα παραστατικά τους. Δεν χάθηκε τίποτα — απλώς
+              όπου δείχνουμε τη σειρά τους θα βλέπεις γυμνό αριθμό αντί για περιγραφή.
+            </p>
+            <ul className="flex flex-wrap gap-1.5">
+              {unknown.map((u) => (
+                <li key={`${u.sosource}-${u.series}`} className="rounded-sm border border-border bg-card px-1.5 py-0.5 text-(length:--fs-11)">
+                  <span className="tabular-nums text-muted-foreground">{u.sosource}</span>
+                  {' / '}<span className="font-medium tabular-nums">{u.series}</span>
+                  {' · '}<span className="tabular-nums">{u.docs}</span> παρ.
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {/* Area tiles — the at-a-glance map; click filters, click again clears. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         {areas.map((a) => {

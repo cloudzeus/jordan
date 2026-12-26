@@ -5,7 +5,7 @@ import {
   type ClassifyResult, type SeriesCandidate,
 } from './doc-type-classify';
 import { callTextLLM, callTextViaVision, resolveCfg } from './extract';
-import { SERIES_SIDE_LABEL, seriesTraderKind, type IssuerTraderKind } from './posting-target';
+import { SERIES_SIDE_LABEL, objectsForSosource, seriesTraderKind, type IssuerTraderKind } from './posting-target';
 import { alignTraderToTarget } from './softone-match';
 import { SODTYPE_LABEL, TRADER_KIND_SODTYPE, type TraderKind } from '@/lib/softone';
 
@@ -14,10 +14,13 @@ import { SODTYPE_LABEL, TRADER_KIND_SODTYPE, type TraderKind } from '@/lib/softo
  * ενεργοποίησε ο χρήστης (`SoftoneDocSeries`, οποιοδήποτε SOSOURCE). Μόνο αυτές μπορεί να
  * επιλέξει ο ταξινομητής (spec §1.1).
  *
- * ΔΕΝ φιλτράρουμε σε 1653: το «ποια ενότητα χρησιμοποιούμε» είναι ρύθμιση της εγκατάστασης —
- * ο χρήστης την κάνει από το /admin/doc-series ανά σειρά. Ένα φίλτρο εδώ σήμαινε ότι μια
- * ενεργοποιημένη σειρά 1253 (ειδικές συναλλαγές προμηθευτών) ή 1553 (χρεωστών) δεν θα γινόταν
- * ΠΟΤΕ επιλέξιμη, όσο κι αν την είχε ενεργοποιήσει.
+ * ΔΕΝ διαλέγουμε ΕΜΕΙΣ ενότητα: ποια από τις 1251/1253/1261/1553/1653 χρησιμοποιεί η
+ * εγκατάσταση το λέει ο χρήστης, σειρά-σειρά, από το /admin/doc-series.
+ *
+ * Κρατάμε όμως έξω τις ενότητες όπου ΔΕΝ καταχωρείται εισερχόμενο παραστατικό — πωλήσεις,
+ * εισπράξεις, τράπεζες. Μια σειρά πωλήσεων μπορεί κάλλιστα να είναι «σε χρήση» (την
+ * χρησιμοποιούμε για ΤΑ ΔΙΚΑ ΜΑΣ τιμολόγια) χωρίς να δέχεται ποτέ τιμολόγιο της ΕΥΔΑΠ. Χωρίς
+ * αυτό το φίλτρο ο ταξινομητής τις πρότεινε και η καρτέλα κατέληγε «άγνωστος προορισμός».
  */
 export async function loadEnabledSeries(): Promise<SeriesCandidate[]> {
   const [purchases, others] = await Promise.all([
@@ -32,7 +35,9 @@ export async function loadEnabledSeries(): Promise<SeriesCandidate[]> {
   ]);
   return [
     ...purchases.map((x) => ({ ...x, kind: 'purchase' as const, sosource: 1251 })),
-    ...others.map((x) => ({ ...x, kind: seriesTraderKind(x.sosource) })),
+    ...others
+      .filter((x) => objectsForSosource(x.sosource).length > 0)
+      .map((x) => ({ ...x, kind: seriesTraderKind(x.sosource) })),
   ];
 }
 

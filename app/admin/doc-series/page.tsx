@@ -4,17 +4,19 @@ import { requirePermission, hasPermission } from '@/lib/rbac';
 import { getSetting } from '@/lib/settings';
 import { PageHeader } from '@/components/admin/page-header';
 import { DocSeriesTabs, type DocSeriesRecord } from '@/components/admin/doc-series-tabs';
+import { unknownUsedSeries } from '@/lib/doc-series-usage';
 
 export const dynamic = 'force-dynamic';
 
 // Σειρές παραστατικών SoftOne (πίνακας SERIES) για όλες τις ενότητες — ένα tab ανά ενότητα.
 export default async function DocSeriesPage() {
   await requirePermission('metadata.read');
-  const [rows, purchases, canManage, lastSync] = await Promise.all([
+  const [rows, purchases, canManage, lastSync, unknown] = await Promise.all([
     prisma.softoneDocSeries.findMany({ orderBy: [{ sosource: 'asc' }, { order: 'asc' }, { code: 'asc' }] }),
     prisma.purchaseDocType.findMany({ orderBy: [{ order: 'asc' }, { code: 'asc' }] }),
     hasPermission('metadata.manage'),
     getSetting<string>('integrations.softoneDocSeriesLastSync'),
+    unknownUsedSeries(),
   ]);
 
   // Purchase series live in their own registry (PurchaseDocType, SOSOURCE 1251) because the
@@ -61,7 +63,7 @@ export default async function DocSeriesPage() {
         description={`${records.length.toLocaleString('el-GR')} σειρές SoftOne σε ${families} ενότητες · ${enabledCount.toLocaleString('el-GR')} σε χρήση. Για κάθε σειρά σε χρήση ορίζεις και ΠΟΥ καταχωρείται.`}
         helpAnchor="doc-series"
       />
-      <DocSeriesTabs rows={records} canManage={canManage} lastSync={lastSync ?? null} />
+      <DocSeriesTabs rows={records} canManage={canManage} lastSync={lastSync ?? null} unknown={unknown} />
     </div>
   );
 }

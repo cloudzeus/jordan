@@ -16,6 +16,25 @@ export type MarkUsedResult = {
 };
 
 /**
+ * Σειρές που έχουν παραστατικά στον καθρέφτη αλλά ΔΕΝ υπάρχουν στο μητρώο — διαγράφηκαν από
+ * το SoftOne αφού εκδόθηκαν τα παραστατικά τους. Δεν χαλάει τίποτα· απλώς η σειρά τους δεν
+ * έχει πια όνομα, και το λέμε αντί να το κρύβουμε.
+ */
+export async function unknownUsedSeries(): Promise<MarkUsedResult['unknown']> {
+  const [groups, series, purchases] = await Promise.all([
+    prisma.softoneFindoc.groupBy({ by: ['sosource', 'series'], _count: { _all: true } }),
+    prisma.softoneDocSeries.findMany({ select: { sosource: true, code: true } }),
+    prisma.purchaseDocType.findMany({ select: { code: true } }),
+  ]);
+  const known = new Set(series.map((s) => `${s.sosource}|${s.code}`));
+  const purchaseCodes = new Set(purchases.map((p) => p.code));
+  return groups
+    .filter((g) => !known.has(`${g.sosource}|${g.series}`) && !(g.sosource === PURCHASE_SOSOURCE && purchaseCodes.has(g.series)))
+    .map((g) => ({ sosource: g.sosource, series: g.series, docs: g._count._all }))
+    .sort((a, b) => b.docs - a.docs);
+}
+
+/**
  * Ανάβει το «σε χρήση» σε όσες σειρές έχουν πραγματικά παραστατικά στον καθρέφτη.
  * ΜΟΝΟ ανάβει: μια σειρά που ο χρήστης σήμανε χωρίς να έχει ακόμη παραστατικά μένει
  * αναμμένη — ο διακόπτης είναι δική του απόφαση, δεν τον ακυρώνουμε από τα δεδομένα.
