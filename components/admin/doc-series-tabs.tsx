@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { type ColumnDef } from '@tanstack/react-table';
-import { FiRefreshCw, FiCheckCircle } from 'react-icons/fi';
+import { FiRefreshCw, FiCheckCircle, FiCheckSquare } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -143,6 +143,24 @@ export function DocSeriesTabs({
     }
   };
 
+  /**
+   * «Σε χρήση» από τα ΔΕΔΟΜΕΝΑ: ανάβει όσες σειρές έχουν πραγματικά παραστατικά στον
+   * καθρέφτη. Δεν σβήνει καμία — ο διακόπτης μένει δική σου απόφαση.
+   */
+  const markUsed = async () => {
+    setBusy(true);
+    const res = await fetch('/api/admin/metadata/doc-series/mark-used', { method: 'POST' });
+    setBusy(false);
+    if (!res.ok) { toast.error('Αποτυχία σήμανσης'); return; }
+    const d = await res.json() as { marked: number; already: number; used: number; unknown: { sosource: number; series: string; docs: number }[] };
+    if (d.used === 0) { toast.info('Δεν υπάρχουν παραστατικά στον καθρέφτη — συγχρόνισε πρώτα τα παραστατικά.'); return; }
+    const parts = [`${d.marked} σειρές σημάνθηκαν σε χρήση`];
+    if (d.already) parts.push(`${d.already} ήταν ήδη`);
+    if (d.unknown.length) parts.push(`${d.unknown.length} με παραστατικά λείπουν από το μητρώο (${d.unknown.slice(0, 3).map((u) => `${u.sosource}/${u.series}`).join(', ')}${d.unknown.length > 3 ? '…' : ''}) — χρειάζεται συγχρονισμός`);
+    (d.marked ? toast.success : toast.info)(parts.join(' · '), { duration: d.unknown.length ? 12000 : 5000 });
+    router.refresh();
+  };
+
   // Optimistic patch (on/off ή στόχος καταχώρισης)· επαναφορά στην προηγούμενη τιμή σε αποτυχία.
   const patch = async (rec: DocSeriesRecord, change: Partial<Pick<DocSeriesRecord, 'enabled' | 'postObject' | 'postLines'>>) => {
     const before = { enabled: rec.enabled, postObject: rec.postObject, postLines: rec.postLines };
@@ -228,6 +246,11 @@ export function DocSeriesTabs({
         <Switch checked={onlyEnabled} onCheckedChange={setOnlyEnabled} aria-label="Μόνο σε χρήση" />
         Μόνο σε χρήση
       </label>
+      {canManage && (
+        <Button variant="secondary" size="sm" onClick={markUsed} disabled={busy} title="Ανάβει το «σε χρήση» σε όσες σειρές έχουν πραγματικά παραστατικά. Δεν σβήνει καμία.">
+          <FiCheckSquare className="mr-1.5 h-3.5 w-3.5" /> Σήμανση από τα παραστατικά
+        </Button>
+      )}
       {canManage && (
         <Button variant="secondary" size="sm" onClick={sync} disabled={busy}>
           <FiRefreshCw className={cn('mr-1.5 h-3.5 w-3.5', busy && 'animate-spin')} />
