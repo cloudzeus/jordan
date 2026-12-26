@@ -323,7 +323,7 @@ function buildPartnerKnowledgeDocs(ctx: KnowledgeContext): KnowledgeDoc[] {
   for (const p of ctx.partners) {
     const prs = (prjcOfPartner.get(p.id) ?? []).map((x) => projectById.get(x.prjc)).filter(Boolean);
     docs.push({
-      source: 'partner', refKey: `partner:${p.id}`, title: `Συνεργάτης · ${p.name}${p.specialty ? ` (${p.specialty})` : ''}`, url: '/admin/partners',
+      source: 'partner', refKey: `partner:${p.id}`, title: `Συνεργάτης · ${p.name}${p.specialty ? ` (${p.specialty})` : ''}`, url: '/admin/traders?type=partner',
       body: lines(
         line('Όνομα', p.name), line('Διακριτικός', p.tradeName), line('Ειδικότητα', p.specialty), line('ΑΦΜ', p.afm),
         line('Διεύθυνση', [p.address, p.zip, p.city].filter(Boolean).join(', ')), line('Τηλέφωνα', [p.phone, p.mobile].filter(Boolean).join(', ')),

@@ -9,6 +9,7 @@ import { TradersTabs } from '@/components/admin/traders-tabs';
 import { SupplierProductsPanel } from '@/components/admin/supplier-products-panel';
 import { traderDocCounts } from '@/lib/ocr/trader-docs';
 import { listContacts } from '@/lib/contacts-list';
+import { partnerLinkOptions } from '@/lib/partners';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,13 +19,16 @@ export const dynamic = 'force-dynamic';
 export default async function TradersPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
   await requirePermission('metadata.read');
-  const [traders, canManage, lastSync, canProspects, canPartners] = await Promise.all([
+  const [traders, canManage, lastSync, canProspects, canPartners, canPartnersManage] = await Promise.all([
     prisma.softoneTrader.findMany({ orderBy: { name: 'asc' } }),
     hasPermission('metadata.manage'),
     getSetting<string>('integrations.softoneTradersLastSync'),
     hasPermission('projects.read'),
     hasPermission('partners.read'),
+    hasPermission('partners.manage'),
   ]);
+  // Οι επιλογές σύνδεσης του συνεργάτη (πελάτες, έργα) φορτώνονται μόνο για όποιον τις χρειάζεται.
+  const partnerOptions = canPartnersManage ? await partnerLinkOptions() : { customers: [], projects: [] };
 
   // Πόσα σκαναρισμένα παραστατικά έχει ο καθένας — η λίστα τους ανοίγει στη γραμμή του.
   const counts = await traderDocCounts(traders.map((t) => ({ trdr: t.trdr, afm: t.afm })));
@@ -44,7 +48,7 @@ export default async function TradersPage({ searchParams }: { searchParams: Prom
       />
       <TradersTabs
         initialTab={tab === 'map' || tab === 'products' ? tab : 'list'}
-        list={<TradersView rows={rows} canManage={canManage} canFiles={await hasPermission('files.read')} canOffer={await hasPermission('projects.manage')} lastSync={lastSync ?? null} />}
+        list={<TradersView rows={rows} canManage={canManage} canFiles={await hasPermission('files.read')} canOffer={await hasPermission('projects.manage')} canPartners={canPartnersManage} partnerOptions={partnerOptions} lastSync={lastSync ?? null} />}
         products={
           <Suspense fallback={<p className="py-10 text-center text-(length:--fs-12) text-muted-foreground">Φόρτωση προϊόντων…</p>}>
             <SupplierProductsPanel canManage={canManage} />

@@ -555,7 +555,7 @@ export async function acceptAndRegisterAction(id: string, expected: { customerCo
     if (r.project) await copyDocsToProject(id, { id: a.user.id, name: a.user.name, email: a.user.email }).catch((e) => console.error('[contracts] copy docs', e));
     await logAudit({ userId: a.user.id, userEmail: a.user.email, action: 'contract.accept_register', resource: 'contract', resourceId: id, metadata: { ...r } }).catch(() => null);
     refresh(id);
-    revalidatePath('/admin/prospects');
+    revalidatePath('/admin/traders');
     return done(r);
   } catch (e) {
     return caught(e);

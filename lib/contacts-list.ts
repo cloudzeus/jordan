@@ -1,6 +1,6 @@
 import 'server-only';
-import { prisma } from '@/lib/db';
 import { listPartners } from '@/lib/partners';
+import { listProspects } from '@/lib/prospects';
 import { mergeContacts } from '@/lib/contacts';
 import type { TraderRecord } from '@/components/admin/traders-view';
 
@@ -10,18 +10,8 @@ import type { TraderRecord } from '@/components/admin/traders-view';
  */
 export async function listContacts(opts: { traders: TraderRecord[]; canProspects: boolean; canPartners: boolean }) {
   const [prospects, partners] = await Promise.all([
-    opts.canProspects
-      ? prisma.prospect.findMany({
-          orderBy: { name: 'asc' }, take: 1000,
-          select: { id: true, name: true, afm: true, phone: true, email: true, city: true, address: true,
-            zip: true, profession: true, doy: true, trdr: true, convertedAt: true, contactName: true },
-        })
-      : Promise.resolve([]),
+    opts.canProspects ? listProspects() : Promise.resolve([]),
     opts.canPartners ? listPartners() : Promise.resolve([]),
   ]);
-  return mergeContacts(
-    opts.traders,
-    prospects.map((p) => ({ ...p, convertedAt: p.convertedAt?.toISOString() ?? null })),
-    partners,
-  );
+  return mergeContacts(opts.traders, prospects, partners);
 }

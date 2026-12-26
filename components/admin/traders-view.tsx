@@ -3,12 +3,16 @@
 import * as React from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { type ColumnDef } from '@tanstack/react-table';
-import { FiRefreshCw, FiGlobe, FiUsers, FiFileText, FiMoreVertical, FiEdit3, FiShield, FiEye, FiFolder, FiFilePlus, FiRepeat, FiMessageSquare, FiClock, FiMap, FiUserPlus, FiExternalLink } from 'react-icons/fi';
+import { FiRefreshCw, FiGlobe, FiUsers, FiFileText, FiMoreVertical, FiEdit3, FiShield, FiEye, FiFolder, FiFilePlus, FiRepeat, FiMessageSquare, FiClock, FiMap, FiUserPlus, FiTrash2, FiBriefcase } from 'react-icons/fi';
 import dynamic from 'next/dynamic';
 
 const FloorPlanDialog = dynamic(() => import('@/components/admin/floorplan/floor-plan-dialog').then((m) => m.FloorPlanDialog), { ssr: false });
 // Βαρύς διάλογος (ΑΑΔΕ, ΚΑΔ, VIES, εμπορικές κατηγορίες) — φορτώνεται μόνο όταν ανοίξει.
 const CreateTraderDialog = dynamic(() => import('@/components/admin/create-trader-dialog').then((m) => m.CreateTraderDialog), { ssr: false });
+const ProspectDialog = dynamic(() => import('@/components/admin/prospect-dialog').then((m) => m.ProspectDialog), { ssr: false });
+const PartnerDialogs = dynamic(() => import('@/components/admin/partners/partner-row-actions').then((m) => m.PartnerDialogs), { ssr: false });
+const PartnerFormDialog = dynamic(() => import('@/components/admin/partners/partner-dialogs').then((m) => m.PartnerFormDialog), { ssr: false });
+const PartnerExpandPanel = dynamic(() => import('@/components/admin/partners/partner-expand-panel').then((m) => m.PartnerExpandPanel), { ssr: false });
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -20,6 +24,13 @@ import { isValidAfm } from '@/lib/ocr/validate';
 import type { TraderKindName } from '@/lib/ocr/posting-target';
 import { RARE_ROLES, hasSoftoneCard, ROLE_BY_SODTYPE, type ContactRow, type ContactRole } from '@/lib/contacts';
 import { TraderExpandPanel, openTraderTab } from '@/components/admin/trader-expand-panel';
+import { PartnerMenuItems, type PartnerMode } from '@/components/admin/partners/partner-row-actions';
+import { PartnerOptionsContext } from '@/components/admin/partners/partner-dialogs';
+import { confirmAction } from '@/components/ui/confirm-dialog';
+import { deleteProspectAction } from '@/app/admin/traders/prospect-actions';
+import { STATUS_LABEL, type ContractStatus } from '@/lib/contracts/core';
+import type { PartnerLinkOptions, PartnerListRow } from '@/lib/partners';
+import type { ProspectRow } from '@/lib/prospects';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -170,10 +181,16 @@ export function TradersView({
   canManage,
   canFiles = false,
   canOffer = false,
+  canPartners = false,
+  partnerOptions = { customers: [], projects: [] },
   lastSync,
 }: {
   rows: ContactRow[];
   canManage: boolean;
+  /** partners.manage: οι ενέργειες του συνεργάτη μέσα στη γραμμή. */
+  canPartners?: boolean;
+  /** Πελάτες και έργα για τους διαλόγους σύνδεσης του συνεργάτη. */
+  partnerOptions?: PartnerLinkOptions;
   /** projects.manage: «Νέα προσφορά…» στους πελάτες (wizard με ή χωρίς χαρτογράφηση κάτοψης). */
   canOffer?: boolean;
   /** files.read: καρτέλα «Αρχεία» + ενέργεια «Αρχεία & φάκελοι» */
@@ -193,6 +210,25 @@ export function TradersView({
   const [messaging, setMessaging] = React.useState<{ trdr: number; label: string } | null>(null);
   /** Ανοιχτός διάλογος «Νέος συναλλασσόμενος» — η τιμή είναι ο επιλεγμένος τύπος. */
   const [creating, setCreating] = React.useState<TraderKindName | null>(null);
+  /** Δυνητικός: στοιχεία (νέος όταν `row` είναι null) και διαστασιολόγηση κάτοψης. */
+  const [prospectEdit, setProspectEdit] = React.useState<{ row: ProspectRow | null } | null>(null);
+  const [prospectPlan, setProspectPlan] = React.useState<ProspectRow | null>(null);
+  /** Συνεργάτης: ποια εγγραφή και ποιος διάλογος· `newPartner` για καινούργιο. */
+  const [partnerMode, setPartnerMode] = React.useState<{ row: PartnerListRow; mode: PartnerMode } | null>(null);
+  const [newPartner, setNewPartner] = React.useState(false);
+
+  const removeProspect = React.useCallback(async (p: ProspectRow) => {
+    const ok = await confirmAction({
+      title: `Διαγραφή του δυνητικού πελάτη «${p.name}»;`,
+      message: p.contracts.length
+        ? `Έχει ${p.contracts.length} προσφορά/ές — θα διαγραφούν μαζί του.`
+        : 'Η εγγραφή είναι μόνο τοπική· το SoftOne δεν αγγίζεται.',
+      confirmLabel: 'Διαγραφή', destructive: true,
+    });
+    if (!ok) return;
+    const r = await deleteProspectAction(p.id);
+    if (r.ok) { toast.success('Ο δυνητικός πελάτης διαγράφηκε'); router.refresh(); } else toast.error(r.message);
+  }, [router]);
 
   /**
    * Μετρητές ΑΝΑ ΡΟΛΟ. Μια γραμμή μπορεί να έχει δύο ρόλους, άρα το άθροισμα των πλακιδίων
@@ -274,14 +310,6 @@ export function TradersView({
               <DropdownMenuContent align="start" className="w-60">
                 <DropdownMenuLabel className="truncate text-(length:--fs-11) font-normal text-muted-foreground">{c.code} · {c.name}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {!card && (c.prospectId != null || c.partnerId) && (
-                  <DropdownMenuItem asChild className="text-(length:--fs-13)">
-                    <a href={c.prospectId != null ? '/admin/prospects' : '/admin/partners'}>
-                      <FiExternalLink aria-hidden className="mr-2 size-3.5" />
-                      {c.prospectId != null ? 'Άνοιγμα στους δυνητικούς' : 'Άνοιγμα στους συνεργάτες'}
-                    </a>
-                  </DropdownMenuItem>
-                )}
                 <DropdownMenuItem disabled={!card} onSelect={() => setMessaging({ trdr: c.trdr, label: `${c.code} · ${c.name}` })} className="text-(length:--fs-13)">
                   <FiMessageSquare aria-hidden className="mr-2 size-3.5" /> Επικοινωνία…{noCard}
                 </DropdownMenuItem>
@@ -316,6 +344,27 @@ export function TradersView({
                     </DropdownMenuItem>
                   </>
                 )}
+                {canOffer && c.prospect && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-(length:--fs-10) font-normal uppercase tracking-wide text-muted-foreground">Δυνητικός πελάτης</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => setProspectEdit({ row: c.prospect! })} className="text-(length:--fs-13)">
+                      <FiEdit3 aria-hidden className="mr-2 size-3.5" style={{ color: '#B45309' }} /> Στοιχεία δυνητικού
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => router.push(c.prospect!.trdr ? `/admin/projects/contracts/new?trdr=${c.prospect!.trdr}` : `/admin/projects/contracts/new?prospect=${c.prospect!.id}`)} className="text-(length:--fs-13)">
+                      <FiFilePlus aria-hidden className="mr-2 size-3.5" style={{ color: '#0E7490' }} /> Νέα προσφορά…
+                    </DropdownMenuItem>
+                    {!c.prospect.trdr && (
+                      <DropdownMenuItem onSelect={() => setProspectPlan(c.prospect!)} className="text-(length:--fs-13)">
+                        <FiMap aria-hidden className="mr-2 size-3.5" style={{ color: '#7C3AED' }} /> Διαστασιολόγηση κάτοψης…
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onSelect={() => void removeProspect(c.prospect!)} className="text-(length:--fs-13) text-destructive focus:text-destructive">
+                      <FiTrash2 aria-hidden className="mr-2 size-3.5" /> Διαγραφή δυνητικού
+                    </DropdownMenuItem>
+                  </>
+                )}
+                {c.partner && <PartnerMenuItems row={c.partner} canManage={canPartners} onMode={(mode) => setPartnerMode({ row: c.partner!, mode })} />}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => row.toggleExpanded(true)} className="text-(length:--fs-13)">
                   <FiFileText aria-hidden className="mr-2 size-3.5" /> {card ? 'Καρτέλα & κινήσεις' : 'Στοιχεία'}{card && (c.docCount ?? 0) > 0 ? ` · ${c.docCount} σκαναρίσματα` : ''}
@@ -437,7 +486,7 @@ export function TradersView({
     );
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeType, canManage, canOffer]);
+  }, [activeType, canManage, canOffer, canPartners, removeProspect, router]);
 
   const toolbar = canManage ? (
     <div className="flex flex-wrap items-center gap-2">
@@ -447,6 +496,16 @@ export function TradersView({
       >
         <FiUserPlus className="mr-1.5 h-3.5 w-3.5" /> Νέος συναλλασσόμενος
       </Button>
+      {canOffer && (
+        <Button variant="secondary" size="sm" onClick={() => setProspectEdit({ row: null })}>
+          <FiUserPlus className="mr-1.5 h-3.5 w-3.5" style={{ color: '#B45309' }} /> Νέος δυνητικός
+        </Button>
+      )}
+      {canPartners && (
+        <Button variant="secondary" size="sm" onClick={() => setNewPartner(true)}>
+          <FiBriefcase className="mr-1.5 h-3.5 w-3.5" style={{ color: '#9333EA' }} /> Νέος συνεργάτης
+        </Button>
+      )}
       <Button variant="secondary" size="sm" onClick={sync} disabled={busy}>
         <FiRefreshCw className={cn('mr-1.5 h-3.5 w-3.5', busy && 'animate-spin')} />
         {busy ? 'Συγχρονισμός…' : 'Συγχρονισμός από SoftOne'}
@@ -455,6 +514,7 @@ export function TradersView({
   ) : undefined;
 
   return (
+    <PartnerOptionsContext.Provider value={partnerOptions}>
     <div className="space-y-4 rounded-lg bg-neutral-8 p-3 sm:p-4">
       {/* Type tiles — click filters, click again clears */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
@@ -499,9 +559,16 @@ export function TradersView({
             searchPlaceholder="Όνομα, ΑΦΜ, τηλέφωνο, email, κωδικός ή ρόλος"
             persistKey="admin.contacts.table.v1"
             // Στοιχεία (ΑΑΔΕ/VIES) · Καρτέλα · Έργα · Παραγγελίες · Σκαναρίσματα.
-            expandable={(r) => hasSoftoneCard(r)
-              ? <TraderExpandPanel trader={r} canManage={canManage} canFiles={canFiles} onAction={(mode) => setDialog({ trdr: r.trdr, mode })} />
-              : <LocalContactPanel row={r} />}
+            expandable={(r) => (
+              <>
+                {hasSoftoneCard(r)
+                  ? <TraderExpandPanel trader={r} canManage={canManage} canFiles={canFiles} onAction={(mode) => setDialog({ trdr: r.trdr, mode })} />
+                  /* Ο συνεργάτης έχει δικό του, πλουσιότερο πάνελ — δεν επαναλαμβάνουμε τα ίδια στοιχεία από πάνω. */
+                  : r.partner ? null : <LocalContactPanel row={r} />}
+                {r.prospect && <ProspectOffers row={r.prospect} />}
+                {r.partner && <PartnerExpandPanel row={r.partner} canManage={canPartners} />}
+              </>
+            )}
             toolbar={toolbar}
             enableSelection
             /* Η κεφαλίδα πιάνει και τις 430, όχι μόνο τη σελίδα: οι ενέργειες εδώ είναι ακίνδυνες
@@ -530,6 +597,25 @@ export function TradersView({
       {messaging && (
         <MessageDialog open onOpenChange={(o) => { if (!o) setMessaging(null); }} trdr={messaging.trdr} label={messaging.label} />
       )}
+      {prospectEdit && (
+        <ProspectDialog
+          open initial={prospectEdit.row} onOpenChange={(o) => { if (!o) setProspectEdit(null); }}
+          onSaved={() => { setProspectEdit(null); router.refresh(); }}
+        />
+      )}
+      {prospectPlan && (
+        <FloorPlanDialog
+          key={`prospect-${prospectPlan.id}`} owner={{ prospect: prospectPlan.id }} projectLabel={prospectPlan.name}
+          open onOpenChange={(o) => { if (!o) { setProspectPlan(null); router.refresh(); } }}
+          canSave={canFiles} canOffer={canOffer}
+        />
+      )}
+      {partnerMode && (
+        <PartnerDialogs row={partnerMode.row} mode={partnerMode.mode} onClose={() => setPartnerMode(null)} />
+      )}
+      {newPartner && (
+        <PartnerFormDialog open partnerId={null} onOpenChange={(o) => { if (!o) { setNewPartner(false); router.refresh(); } }} />
+      )}
       {creating && (
         <CreateTraderDialog
           open afm="" kind={creating} onKindChange={setCreating}
@@ -538,6 +624,7 @@ export function TradersView({
         />
       )}
     </div>
+    </PartnerOptionsContext.Provider>
   );
 }
 
@@ -575,8 +662,6 @@ function LocalContactPanel({ row }: { row: ContactRow }) {
   const f = (label: string, v: string | null) => v
     ? <div key={label}><dt className="text-(length:--fs-10) text-muted-foreground">{label}</dt><dd className="text-(length:--fs-12) text-foreground">{v}</dd></div>
     : null;
-  const where = row.prospectId != null ? { href: '/admin/prospects', label: 'Άνοιγμα στους δυνητικούς πελάτες' }
-    : row.partnerId ? { href: '/admin/partners', label: 'Άνοιγμα στους συνεργάτες' } : null;
   return (
     <div className="space-y-3 p-3">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
@@ -586,12 +671,37 @@ function LocalContactPanel({ row }: { row: ContactRow }) {
       </dl>
       <p className="text-(length:--fs-11) text-muted-foreground">
         Τοπική εγγραφή — δεν έχει καρτέλα στο SoftOne, οπότε δεν υπάρχουν κινήσεις ή παραστατικά.
+        Οι ενέργειές της είναι στο μενού ⋮ της γραμμής.
       </p>
-      {where && (
-        <Button variant="secondary" size="sm" asChild>
-          <a href={where.href}><FiExternalLink className="mr-1.5 size-3.5" aria-hidden />{where.label}</a>
-        </Button>
-      )}
+    </div>
+  );
+}
+
+/** Οι προσφορές ενός δυνητικού πελάτη — ό,τι έδειχνε η παλιά σελίδα του, μέσα στη γραμμή. */
+function ProspectOffers({ row }: { row: ProspectRow }) {
+  return (
+    <div className="border-t border-border p-3">
+      <h3 className="mb-2 text-(length:--fs-11) font-semibold uppercase tracking-wide" style={{ color: '#B45309' }}>
+        Προσφορές{row.customerCode ? ` · έγινε πελάτης ${row.customerCode}` : ''}
+      </h3>
+      {row.contracts.length === 0
+        ? <p className="text-(length:--fs-12) text-muted-foreground">Καμία προσφορά ακόμη.</p>
+        : (
+          <ul className="flex flex-wrap gap-1.5">
+            {row.contracts.map((c) => (
+              <li key={c.id}>
+                <a href={`/admin/projects/contracts/${c.id}`} title={c.title}
+                  className="inline-flex max-w-70 items-center gap-1.5 rounded-md border border-border px-2 py-1 text-(length:--fs-11) hover:bg-muted">
+                  <FiFileText aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                  <span className="font-mono tabular-nums text-muted-foreground">{c.ref}</span>
+                  <span className="truncate">{c.title}</span>
+                  <span className="shrink-0 text-muted-foreground">{STATUS_LABEL[c.status as ContractStatus]}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      {row.notes && <p className="mt-2 text-(length:--fs-11) text-muted-foreground">{row.notes}</p>}
     </div>
   );
 }

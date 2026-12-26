@@ -80,7 +80,7 @@ function Details({ r, staff = [] }: { r: AppointmentView; staff?: StaffUser[] })
       {r.rescheduledFrom && dl('Αρχική ώρα', <span className="text-muted-foreground line-through">{formatSlotEl(r.rescheduledFrom)}</span>)}
       {dl('Προέλευση', r.source === 'staff' ? 'Από το προσωπικό' : 'Από το website')}
       {dl(r.source === 'staff' ? 'Με' : 'Επισκέπτης', r.name)}
-      {dl('Εταιρεία', r.company && (r.trdr ? <a className="underline-offset-2 hover:underline" href={`/admin/traders?q=${encodeURIComponent(r.company)}`}>{r.company}</a> : r.partnerId ? <a className="underline-offset-2 hover:underline" href="/admin/partners">{r.company}</a> : r.company))}
+      {dl('Εταιρεία', r.company && (r.trdr ? <a className="underline-offset-2 hover:underline" href={`/admin/traders?q=${encodeURIComponent(r.company)}`}>{r.company}</a> : r.partnerId ? <a className="underline-offset-2 hover:underline" href="/admin/traders?type=partner">{r.company}</a> : r.company))}
       {dl('Email', r.email && <a className="underline-offset-2 hover:underline" href={`mailto:${r.email}`}>{r.email}</a>)}
       {dl('Τηλέφωνο', r.phone && <a className="tabular-nums underline-offset-2 hover:underline" href={`tel:${r.phone.replace(/\s/g, '')}`}>{r.phone}</a>)}
       {dl('Θέμα', r.topic)}

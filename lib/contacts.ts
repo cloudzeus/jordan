@@ -1,4 +1,7 @@
 import type { TraderRecord } from '@/components/admin/traders-view';
+// ΜΟΝΟ τύποι: τα δύο αρχεία είναι server-only, αλλά τα `import type` σβήνονται στο build.
+import type { ProspectRow } from '@/lib/prospects';
+import type { PartnerListRow } from '@/lib/partners';
 
 /**
  * Πελατολόγιο — ένα μητρώο ανθρώπων και εταιριών.
@@ -35,6 +38,12 @@ export type ContactRow = TraderRecord & {
   note: string | null;
   prospectId?: number;
   partnerId?: string;
+  /**
+   * Η ΠΛΗΡΗΣ τοπική εγγραφή, όταν υπάρχει. Την κουβαλά η γραμμή ώστε οι ενέργειες του
+   * δυνητικού και του συνεργάτη να δουλεύουν μέσα στο πελατολόγιο, χωρίς δεύτερη σελίδα.
+   */
+  prospect?: ProspectRow;
+  partner?: PartnerListRow;
 };
 
 export const hasSoftoneCard = (r: ContactRow) => r.sodtype !== 0;
@@ -49,11 +58,8 @@ export function afmKey(afm: string | null | undefined): string | null {
   return clean.length >= 8 ? clean : null;
 }
 
-export type ProspectLite = { id: number; name: string; afm: string | null; phone: string | null; email: string | null;
-  city: string | null; address: string | null; zip: string | null; profession: string | null; doy: string | null;
-  trdr: number | null; convertedAt: string | null; contactName: string | null };
-export type PartnerLite = { id: string; name: string; afm: string | null; phone: string | null; mobile: string | null;
-  email: string | null; city: string | null; specialty: string | null; isActive: boolean };
+export type ProspectLite = ProspectRow;
+export type PartnerLite = PartnerListRow;
 
 /**
  * Ενώνει τα τρία μητρώα σε γραμμές με ρόλους.
@@ -105,6 +111,7 @@ export function mergeContacts(
       // Δυνητικός που ΕΓΙΝΕ πελάτης δεν είναι πια δυνητικός — ο ρόλος είναι τωρινή κατάσταση.
       if (p.convertedAt == null && !row.roles.includes('prospect')) row.roles.push('prospect');
       row.prospectId = p.id;
+      row.prospect = p;
       continue;
     }
     rows.push({
@@ -112,7 +119,7 @@ export function mergeContacts(
       afm: p.afm, doy: p.doy, profession: p.profession, address: p.address, district: null,
       zip: p.zip, city: p.city, phone: p.phone, phone2: null, fax: null, email: p.email,
       webpage: null, docCount: 0,
-      roles: ['prospect'], note: p.contactName ? `υπόψη ${p.contactName}` : null, prospectId: p.id,
+      roles: ['prospect'], note: p.contactName ? `υπόψη ${p.contactName}` : null, prospectId: p.id, prospect: p,
     });
     const i = rows.length - 1;
     if (key != null) byAfm.set(key, i);
@@ -125,6 +132,7 @@ export function mergeContacts(
       const row = rows[at];
       if (!row.roles.includes('partner')) row.roles.push('partner');
       row.partnerId = p.id;
+      row.partner = p;
       if (!row.note && p.specialty) row.note = p.specialty;
       continue;
     }
@@ -133,7 +141,7 @@ export function mergeContacts(
       afm: p.afm, doy: null, profession: p.specialty, address: null, district: null, zip: null,
       city: p.city, phone: p.phone ?? p.mobile, phone2: p.phone ? p.mobile : null, fax: null,
       email: p.email, webpage: null, docCount: 0,
-      roles: ['partner'], note: p.specialty, partnerId: p.id,
+      roles: ['partner'], note: p.specialty, partnerId: p.id, partner: p,
     });
     if (key != null) byAfm.set(key, rows.length - 1);
   }

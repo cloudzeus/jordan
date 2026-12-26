@@ -23,7 +23,7 @@ export async function saveProspectAction(id: number | null, input: unknown): Pro
   try {
     const p = id ? await updateProspect(id, input) : await createProspect(input, a.user.id);
     await logAudit({ userId: a.user.id, userEmail: a.user.email, action: id ? 'prospect.update' : 'prospect.create', resource: 'prospect', resourceId: String(p.id) }).catch(() => null);
-    revalidatePath('/admin/prospects');
+    revalidatePath('/admin/traders');
     return done(p);
   } catch (e) {
     return caught(e);
@@ -36,7 +36,7 @@ export async function deleteProspectAction(id: number): Promise<ActionResult> {
   try {
     await deleteProspect(id);
     await logAudit({ userId: a.user.id, userEmail: a.user.email, action: 'prospect.delete', resource: 'prospect', resourceId: String(id) }).catch(() => null);
-    revalidatePath('/admin/prospects');
+    revalidatePath('/admin/traders');
     return doneEmpty();
   } catch (e) {
     return caught(e);

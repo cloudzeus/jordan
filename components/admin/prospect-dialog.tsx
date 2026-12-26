@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FormSection, RowHint, fieldCls } from '@/components/admin/form-kit';
 import { AadeLookupButton } from '@/components/aade/aade-lookup-button';
 import { prospectInput } from '@/lib/prospects-core';
-import { saveProspectAction } from '@/app/admin/prospects/actions';
+import { saveProspectAction } from '@/app/admin/traders/prospect-actions';
 
 export type ProspectValue = {
   id: number; name: string; contactName: string | null; email: string | null; phone: string | null; afm: string | null; doy: string | null;
