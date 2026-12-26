@@ -3,9 +3,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FiMail,
+import { FiMail, FiUserCheck,
   FiGrid, FiUsers, FiShield, FiKey, FiImage, FiChevronDown, FiList, FiTag, FiMaximize2, FiTrendingDown, FiShoppingCart,
-  FiActivity, FiSettings, FiFileText, FiInbox, FiEdit3, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiUserCheck, FiBox, FiTool, FiFolder, FiAlertCircle, FiUserPlus, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMap, FiMenu, FiX, FiFilePlus, FiClock,
+  FiActivity, FiSettings, FiFileText, FiInbox, FiLogOut, FiDatabase, FiBriefcase, FiLayers, FiCpu, FiBookOpen, FiBook, FiBox, FiTool, FiFolder, FiAlertCircle, FiPackage, FiPlayCircle, FiUploadCloud, FiHelpCircle, FiClipboard, FiCalendar, FiTarget, FiCheckSquare, FiMenu, FiX, FiFilePlus, FiClock,
 } from 'react-icons/fi';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { AirJordanIcon } from '@/components/assistant/air-jordan-icon';
@@ -35,7 +35,6 @@ export interface Badges {
   customerChanges?: number;
   pendingUsers?: number;
   /** Εκκρεμείς εκδότες χωρίς συναλλασσόμενο — από /api/admin/ocr/queues/counts. */
-  newTraders?: number;
   /** Ομάδες γραμμών χωρίς αντιστοίχιση — από το ίδιο endpoint. */
   newItems?: number;
   /** Εργασίες σάρωσης που τρέχουν ή περιμένουν — από /api/admin/ocr/templates/jobs?count=1. */
@@ -65,6 +64,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Λειτουργία',
     items: [
+      { href: '/admin/traders', label: 'Συναλλασσόμενοι', icon: FiUserCheck, permissions: ['metadata.read'] },
       { href: '/admin/projects', label: 'Έργα', icon: FiBriefcase, permissions: ['projects.read'] },
       { href: '/admin/projects/contracts', label: 'Συμβάσεις & Προσφορές', icon: FiFileText, permissions: ['projects.read'], badgeKey: 'contractInbox' },
       { href: '/admin/offer-requests', label: 'Αιτήματα προσφοράς', icon: FiInbox, permissions: ['projects.read'], badgeKey: 'offerRequests' },
@@ -73,17 +73,12 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/dynamic-offers', label: 'Δυναμικές προσφορές', icon: FiTrendingDown, permissions: ['dynamic_offers.read'] },
       { href: '/admin/order-requests', label: 'Αιτήματα παραγγελίας', icon: FiShoppingCart, permissions: ['order_requests.read'], badgeKey: 'orderRequests' },
       { href: '/admin/appointments', label: 'Ραντεβού atelier', icon: FiCalendar, permissions: ['appointments.read'], badgeKey: 'appointments' },
-      { href: '/admin/leads', label: 'Leads & newsletter', icon: FiTarget, permissions: ['leads.read'] },
-      { href: '/admin/emails', label: 'Πρότυπα email', icon: FiMail, permissions: ['metadata.read'] },
       { href: '/admin/classifications', label: 'Κατηγορίες & ομάδες', icon: FiTag, permissions: ['classifications.read'] },
-      { href: '/admin/units', label: 'Μονάδες μέτρησης', icon: FiMaximize2, permissions: ['units.read'] },
     ],
   },
   {
     label: 'Δεδομένα',
     items: [
-      { href: '/admin/traders', label: 'Πελατολόγιο', icon: FiUserCheck, permissions: ['metadata.read'] },
-      { href: '/admin/customer-changes', label: 'Αλλαγές στοιχείων πελατών', icon: FiEdit3, permissions: ['metadata.read'], badgeKey: 'customerChanges' },
       { href: '/admin/items', label: 'Είδη', icon: FiBox, permissions: ['metadata.read'] },
       { href: '/admin/product-data', label: 'Δεδομένα προϊόντων', icon: FiPackage, permissions: ['metadata.read'] },
       { href: '/admin/services', label: 'Υπηρεσίες', icon: FiTool, permissions: ['metadata.read'] },
@@ -91,12 +86,10 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/documents', label: 'Παραστατικά SoftOne', icon: FiFileText, permissions: ['documents.read'] },
       { href: '/admin/doc-series', label: 'Σειρές παραστατικών', icon: FiList, permissions: ['metadata.read'] },
       { href: '/admin/reference-data', label: 'Μητρώα αναφοράς', icon: FiLayers, permissions: ['metadata.read'] },
-      { href: '/admin/business-types', label: 'Νομικές Μορφές', icon: FiBriefcase, permissions: ['metadata.read'] },
       { href: '/admin/media', label: 'Media', icon: FiImage, permissions: ['media.read'] },
       { href: '/admin/expenses/new', label: 'Νέα δαπάνη', icon: FiFilePlus, permissions: ['ocr.create'] },
       { href: '/admin/ocr', label: 'OCR / Έγγραφα', icon: FiCpu, permissions: ['ocr.read'], exact: true },
       { href: '/admin/ocr/batches', label: 'Φάκελοι OCR', icon: FiFolder, permissions: ['ocr.read'] },
-      { href: '/admin/ocr/new-traders', label: 'Νέοι συναλλασσόμενοι', icon: FiUserPlus, permissions: ['ocr.read'], badgeKey: 'newTraders' },
       { href: '/admin/ocr/new-items', label: 'Είδη & έξοδα', icon: FiPackage, permissions: ['ocr.read'], badgeKey: 'newItems' },
       { href: '/admin/ocr/pending', label: 'Εκκρεμότητες OCR', icon: FiAlertCircle, permissions: ['ocr.read'] },
       { href: '/admin/ocr/posted', label: 'Αναρτημένα SoftOne', icon: FiUploadCloud, permissions: ['ocr.read'] },
@@ -118,6 +111,10 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Σύστημα',
     items: [
+      { href: '/admin/units', label: 'Μονάδες μέτρησης', icon: FiMaximize2, permissions: ['units.read'] },
+      { href: '/admin/business-types', label: 'Νομικές Μορφές', icon: FiBriefcase, permissions: ['metadata.read'] },
+      { href: '/admin/emails', label: 'Πρότυπα email', icon: FiMail, permissions: ['metadata.read'] },
+      { href: '/admin/leads', label: 'Leads & newsletter', icon: FiTarget, permissions: ['leads.read'] },
       { href: '/admin/audit', label: 'Audit log', icon: FiActivity, permissions: ['system.audit'] },
       { href: '/admin/backups', label: 'Backups', icon: FiDatabase, permissions: ['system.backups'] },
       { href: '/admin/scheduled-tasks', label: 'Προγραμματισμένες εργασίες', icon: FiClock, permissions: ['system.settings'] },
@@ -223,7 +220,7 @@ export function AdminSidebar({ user, roleName, roleKey, locale, permissionKeys, 
   // Queue badges («Νέοι συναλλασσόμενοι» / «Είδη & έξοδα») — fetched once on
   // mount. Any failure (404 while the route is not deployed, offline, 403) is
   // swallowed: the badge is decoration, never a blocker.
-  const [queueCounts, setQueueCounts] = React.useState<Pick<Badges, 'newTraders' | 'newItems' | 'activeJobs' | 'openQuestions' | 'integratorOpen'>>({});
+  const [queueCounts, setQueueCounts] = React.useState<Pick<Badges, 'newItems' | 'activeJobs' | 'openQuestions' | 'integratorOpen'>>({});
   const canReadOcr = permissionKeys.includes('ocr.read');
   React.useEffect(() => {
     if (!canReadOcr) return;
@@ -232,7 +229,7 @@ export function AdminSidebar({ user, roleName, roleKey, locale, permissionKeys, 
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { traders?: unknown; items?: unknown } | null) => {
         if (cancelled || !d) return;
-        setQueueCounts((p) => ({ ...p, newTraders: Number(d.traders) || 0, newItems: Number(d.items) || 0 }));
+        setQueueCounts((p) => ({ ...p, newItems: Number(d.items) || 0 }));
       })
       .catch(() => { /* badges are optional */ });
     // Οι ενεργές εργασίες σάρωσης είναι ξεχωριστό, φθηνό ερώτημα (ένα COUNT) — ζητείται και
