@@ -167,7 +167,9 @@ async function historySuggestions(input: {
     const ranked = rankHistoryForLine(it.name, history).slice(0, MAX);
     if (!ranked.length) continue;
     out[it.id] = {
-      label: ranked[0].fromTrader ? 'Όπως στα προηγούμενα του ίδιου προμηθευτή' : 'Όπως στα προηγούμενα αυτής της σειράς',
+      label: ranked[0].lines === 0
+        ? 'Είδος υπηρεσίας — δεν έχει χρησιμοποιηθεί ακόμη'
+        : ranked[0].fromTrader ? 'Όπως στα προηγούμενα του ίδιου προμηθευτή' : 'Όπως στα προηγούμενα αυτής της σειράς',
       candidates: ranked.map((h) => ({
         kind: h.isService ? ('service' as const) : ('product' as const),
         id: h.mtrl, code: h.code, name: h.name, inactive: false,
