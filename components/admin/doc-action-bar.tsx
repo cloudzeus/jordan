@@ -12,9 +12,12 @@ import { DOC_CATEGORY_OPTIONS } from '@/lib/ocr/doc-category';
 import { useDocLinesChanged, emitDocLinesChanged, emitDocTool, focusSection, DOC_SECTION } from '@/components/admin/doc-lines-events';
 import { blockerFix } from '@/lib/ocr/blocker-fix';
 import { Term } from '@/components/admin/help/term';
+import { IntentPicker } from '@/components/admin/intent-picker';
 
 export interface ActionBarSeries {
   code: string; abbrev: string | null; name: string; family: string; sosource: number; enabled: boolean;
+  /** Πλήθος παραστατικών που κρατά ήδη η σειρά — το διαβάζει η πρόταση από την πρόθεση. */
+  used: number;
 }
 
 type Preview = {
@@ -171,6 +174,22 @@ export function DocActionBar({
 
   return (
     <div className="sticky bottom-0 z-30 -mx-6 border-t border-border bg-card/95 py-2.5 pl-6 pr-20 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur-sm">
+      {/*
+        ΠΡΩΤΑ Η ΕΡΩΤΗΣΗ ΠΟΥ ΞΕΡΕΙ ΝΑ ΑΠΑΝΤΗΣΕΙ Ο ΧΡΗΣΤΗΣ. Η λίστα σειρών από κάτω μένει για την
+        εξαίρεση· δεν είναι πια το πρώτο πράγμα που πρέπει να λύσει κανείς για να καταχωρίσει.
+      */}
+      {canEdit && !posted && (
+        <div className="mb-2 border-b border-border pb-2">
+          <IntentPicker
+            series={series} disabled={saving}
+            onPick={(key, reason) => {
+              setSeriesKey(key);
+              const sep = key.indexOf(':');
+              void patch({ softoneSeries: key.slice(sep + 1), seriesSource: Number(key.slice(0, sep)), seriesReason: reason });
+            }}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <div className="flex min-w-56 flex-2 flex-col gap-0.5">
           <span className={cn(LABEL, 'flex items-center gap-1')}><label htmlFor={DOC_SECTION.series}>Είδος παραστατικού στο SoftOne</label> <Term k="seira"><span className="sr-only">Τι είναι;</span></Term></span>

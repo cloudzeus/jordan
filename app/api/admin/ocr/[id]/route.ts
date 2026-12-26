@@ -47,6 +47,10 @@ const PatchSchema = z.object({
   // στέλνει μαζί και το `seriesSource`.
   softoneSeries: z.string().max(64).nullable().optional(),
   seriesSource: z.number().int().nullable().optional(),
+  // Το «γιατί» της επιλογής, όταν η σειρά προήλθε από την πρόθεση («Προϊόν / Υπηρεσία / Έξοδο»):
+  // χωρίς αυτό η καρτέλα θα έλεγε μόνο «χειροκίνητη επιλογή» και ο λογιστής που ελέγχει αργότερα
+  // δεν θα είχε κανένα ίχνος του σκεπτικού.
+  seriesReason: z.string().max(240).nullable().optional(),
 });
 
 export const runtime = 'nodejs';
@@ -75,7 +79,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const user = await requirePermission('ocr.categorize');
   const { id } = await params;
   const body = PatchSchema.parse(await req.json());
-  const { items, document: documentPatch, extractedData, seriesSource: _seriesSource, ...scalar } = body;
+  const { items, document: documentPatch, extractedData, seriesSource: _seriesSource, seriesReason: _seriesReason, ...scalar } = body;
 
   // Η επικύρωση του εγγράφου γίνεται ΠΡΙΝ από οποιοδήποτε γράψιμο: ένα άκυρο σώμα δεν επιτρέπεται
   // να προλάβει να αποθηκεύσει τα μισά πεδία της καρτέλας.
@@ -125,7 +129,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         );
       }
       seriesPatch = {
-        seriesBy: 'manual', seriesConfidence: 1, seriesReason: 'χειροκίνητη επιλογή', seriesSource,
+        seriesBy: 'manual', seriesConfidence: 1, seriesReason: body.seriesReason || 'χειροκίνητη επιλογή', seriesSource,
       };
     } else {
       seriesPatch = { seriesBy: null, seriesConfidence: null, seriesReason: null, seriesSource: null };

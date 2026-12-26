@@ -5,6 +5,7 @@
 // οθόνες για την ίδια δουλειά, με διαφορετικές δυνατότητες.
 import 'server-only';
 import { prisma } from '@/lib/db';
+import { objectsForSosource } from './posting-target';
 
 export interface SeriesOption {
   code: string;
@@ -16,6 +17,14 @@ export interface SeriesOption {
   sosource: number;
   /** `false` = απενεργοποιημένη σειρά που κρατά ήδη κάποιο παραστατικό: φαίνεται, δεν ξαναεπιλέγεται. */
   enabled: boolean;
+  /**
+   * Πόσα παραστατικά κρατά ήδη η σειρά στον καθρέφτη `SoftoneFindoc`.
+   *
+   * ΓΙΑΤΙ ΤΑΞΙΔΕΥΕΙ ΜΕΧΡΙ ΤΗΝ ΟΘΟΝΗ: είναι το πιο γερό σήμα για το τι κάνει ΟΝΤΩΣ η εγκατάσταση.
+   * Μια σειρά «ενεργοποιημένη» χωρίς ούτε ένα παραστατικό είναι υπόθεση· μια με 141 είναι η
+   * πρακτική του λογιστή. Το διαβάζει η πρόταση σειράς (`lib/ocr/purchase-intent.ts`).
+   */
+  used: number;
 }
 
 export const PURCHASE_FAMILY = 'Παραστατικά αγορών';
@@ -27,7 +36,7 @@ export const PURCHASE_FAMILY = 'Παραστατικά αγορών';
 export async function loadSeriesOptions(
   docs: readonly { softoneSeries: string | null; seriesSource: number | null }[],
 ): Promise<SeriesOption[]> {
-  const [purchaseSeries, otherSeries] = await Promise.all([
+  const [purchaseSeries, otherSeries, usage] = await Promise.all([
     prisma.purchaseDocType.findMany({
       where: { enabled: true, isActive: true },
       orderBy: [{ order: 'asc' }, { code: 'asc' }],
@@ -38,18 +47,33 @@ export async function loadSeriesOptions(
       orderBy: [{ sosource: 'asc' }, { order: 'asc' }, { code: 'asc' }],
       select: { code: true, abbrev: true, name: true, section: true, sosource: true, family: true },
     }),
+    seriesUsage(),
   ]);
+  const used = (sosource: number, code: string) => usage.get(`${sosource}:${code}`) ?? 0;
   const rows: SeriesOption[] = [
-    ...purchaseSeries.map((s) => ({ ...s, family: PURCHASE_FAMILY, sosource: 1251, enabled: true })),
-    ...otherSeries.map((s) => ({ ...s, family: s.family ?? '', enabled: true })),
+    ...purchaseSeries.map((s) => ({ ...s, family: PURCHASE_FAMILY, sosource: 1251, enabled: true, used: used(1251, s.code) })),
+    // Ενότητα όπου ΔΕΝ καταχωρείται εισερχόμενο (πωλήσεις, εισπράξεις, τράπεζες) δεν προσφέρεται:
+    // η επιλογή της καταλήγει «άγνωστος ή μη υποστηριζόμενος προορισμός» — μια επιλογή που η ίδια
+    // η εφαρμογή απορρίπτει δεν πρέπει να υπάρχει στη λίστα. Όποια σειρά κουβαλά ήδη κάποιο από τα
+    // `docs` επιστρέφει από το `loadInactiveSeries` ως ανενεργή: ορατή, μη επιλέξιμη.
+    ...otherSeries
+      .filter((s) => objectsForSosource(s.sosource).length > 0)
+      .map((s) => ({ ...s, family: s.family ?? '', enabled: true, used: used(s.sosource, s.code) })),
   ];
-  rows.push(...(await loadInactiveSeries(docs, rows)));
+  rows.push(...(await loadInactiveSeries(docs, rows, usage)));
   return rows;
+}
+
+/** Πλήθος παραστατικών ανά «SOSOURCE:σειρά» από τον καθρέφτη — ένα groupBy για όλη τη λίστα. */
+async function seriesUsage(): Promise<Map<string, number>> {
+  const groups = await prisma.softoneFindoc.groupBy({ by: ['sosource', 'series'], _count: { _all: true } });
+  return new Map(groups.map((g) => [`${g.sosource}:${g.series}`, g._count._all]));
 }
 
 async function loadInactiveSeries(
   docs: readonly { softoneSeries: string | null; seriesSource: number | null }[],
   enabled: SeriesOption[],
+  usage: Map<string, number>,
 ): Promise<SeriesOption[]> {
   const have = new Set(enabled.map((o) => `${o.sosource}:${o.code}`));
   const missing = new Map<number, Set<string>>();
@@ -75,7 +99,8 @@ async function loadInactiveSeries(
       : [],
   ]);
   return [
-    ...purchases.map((s) => ({ ...s, family: PURCHASE_FAMILY, sosource: 1251, enabled: false })),
-    ...others.filter((s) => missing.get(s.sosource)?.has(s.code)).map((s) => ({ ...s, family: s.family ?? '', enabled: false })),
+    ...purchases.map((s) => ({ ...s, family: PURCHASE_FAMILY, sosource: 1251, enabled: false, used: usage.get(`1251:${s.code}`) ?? 0 })),
+    ...others.filter((s) => missing.get(s.sosource)?.has(s.code))
+      .map((s) => ({ ...s, family: s.family ?? '', enabled: false, used: usage.get(`${s.sosource}:${s.code}`) ?? 0 })),
   ];
 }
