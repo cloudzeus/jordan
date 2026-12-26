@@ -4587,3 +4587,17 @@ model DeliveryProjectMatch {
 
   @@index([prjc])
 }
+
+/// Επιβεβαίωση του χρήστη ότι δύο ή περισσότεροι κωδικοί ειδών του SoftOne είναι το ΙΔΙΟ προϊόν.
+/// Η αναφορά «Αγορές → Πωλήσεις» τα εντοπίζει από το όνομα· εδώ ο χρήστης λέει ποια ισχύουν,
+/// ώστε η αντιστοίχιση αγορών με πωλήσεις να γίνεται στην ομάδα και όχι στον κωδικό.
+model ItemSameAs {
+  mtrl      Int      @id // SoftoneItem.mtrl — ένα είδος ανήκει το πολύ σε μία ομάδα
+  groupKey  String // κοινό κλειδί όλων των μελών της ομάδας
+  code      String? // ο κωδικός τη στιγμή της επιβεβαίωσης, για ιστορικό
+  userId    String?
+  userEmail String?
+  createdAt DateTime @default(now())
+
+  @@index([groupKey])
+}

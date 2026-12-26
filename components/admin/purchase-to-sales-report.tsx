@@ -4,7 +4,9 @@ import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import Link from 'next/link';
 import { FiShoppingCart, FiTrendingUp, FiArchive, FiUsers, FiBriefcase, FiFileText, FiCalendar, FiAlertTriangle } from 'react-icons/fi';
+import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { TagChip } from '@/components/ui/tag-chip';
@@ -37,7 +39,7 @@ const NUM = 'text-right tabular-nums whitespace-nowrap';
  * «Αγορές → Πωλήσεις»: ένα προϊόν ανά γραμμή — τι αγοράσαμε, τι από αυτό πουλήθηκε, σε ποιον και σε
  * ποιο έργο. Τα σύνολα πάνω, τα παραστατικά στο άνοιγμα της γραμμής.
  */
-export function PurchaseToSalesReport({ report }: { report: Report }) {
+export function PurchaseToSalesReport({ report, grouping = false }: { report: Report; grouping?: boolean }) {
   const { rows, years, year } = report;
   const [tab, setTab] = React.useState<SoldFilter>('all');
   const dupCount = React.useMemo(() => rows.filter((r) => r.family).length, [rows]);
@@ -51,7 +53,12 @@ export function PurchaseToSalesReport({ report }: { report: Report }) {
     return m;
   }, [rows]);
 
-  const data = React.useMemo(() => byTab.get(tab) ?? [], [byTab, tab]);
+  // Φίλτρο «μόνο τα διπλοκαταχωρημένα»: αλλιώς ο έλεγχος σημαίνει ψάξιμο σε 334 γραμμές.
+  const [onlyDup, setOnlyDup] = React.useState(false);
+  const data = React.useMemo(() => {
+    const base = byTab.get(tab) ?? [];
+    return onlyDup ? base.filter((r) => r.family) : base;
+  }, [byTab, tab, onlyDup]);
   const totals = React.useMemo(() => totalsOf(data), [data]);
   const pendingItems = React.useMemo(() => data.filter((r) => r.remainders.length > 0).length, [data]);
   const soldShare = totals.purchasedValue > 0
@@ -228,13 +235,24 @@ export function PurchaseToSalesReport({ report }: { report: Report }) {
         </div>
         {/* Διπλοκαταχωρημένα: ο χρήστης πρέπει να ξέρει ότι κάποιες γραμμές δεν διαβάζονται μόνες τους. */}
         {dupCount > 0 && (
-          <span
-            className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-(length:--fs-11)"
-            style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D`, color: TONE.warn }}
-            title="Το ίδιο προϊόν υπάρχει σε περισσότερους κωδικούς, με τις αγορές στον έναν και τις πωλήσεις στον άλλον."
+          <button
+            type="button"
+            onClick={() => setOnlyDup((v) => !v)}
+            aria-pressed={onlyDup}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-(length:--fs-11) transition-colors',
+              onlyDup ? 'font-semibold' : 'hover:bg-muted',
+            )}
+            style={{
+              borderColor: `${TONE.warn}${onlyDup ? '' : '55'}`,
+              background: onlyDup ? `${TONE.warn}1F` : `${TONE.warn}0D`,
+              color: TONE.warn,
+            }}
+            title="Το ίδιο προϊόν υπάρχει σε περισσότερους κωδικούς, με τις αγορές στον έναν και τις πωλήσεις στον άλλον. Πάτα για να δεις μόνο αυτά."
           >
             <FiAlertTriangle className="size-3" aria-hidden /> {dupCount} είδη σε διπλό κωδικό
-          </span>
+            {onlyDup ? ' — μόνο αυτά' : ''}
+          </button>
         )}
         {/* Υπόμνημα: το χρώμα σημαίνει το ίδιο σε όλη την οθόνη. */}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-(length:--fs-10) text-muted-foreground">
@@ -273,7 +291,7 @@ export function PurchaseToSalesReport({ report }: { report: Report }) {
             filterAllColumns
             pageSize={50}
             persistKey={`purchase-to-sales-${tab}`}
-            expandable={(r) => <ItemDetail row={r} />}
+            expandable={(r) => <ItemDetail row={r} grouping={grouping} />}
             // Σειρά θυσίας σε στενή οθόνη. Ό,τι ΛΕΙΠΕΙ από τη λίστα μένει πάντα: «Προϊόν»,
             // «Πουλήθηκαν» και «Προς τιμολόγηση» — οι τρεις ερωτήσεις της αναφοράς. Η «Κατάσταση»
             // θυσιάζεται, γιατί το ίδιο το λέει ήδη η χρωματιστή μπάρα δίπλα της.
@@ -315,7 +333,7 @@ function SoldBar({ row }: { row: PurchaseToSalesRow }) {
 }
 
 /** Το αναλυτικό: τα παραστατικά αγοράς και πώλησης του είδους, και πού πήγε. */
-function ItemDetail({ row }: { row: PurchaseToSalesRow }) {
+function ItemDetail({ row, grouping }: { row: PurchaseToSalesRow; grouping: boolean }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-(length:--fs-12)">
@@ -329,7 +347,7 @@ function ItemDetail({ row }: { row: PurchaseToSalesRow }) {
         <span className="text-muted-foreground">Τελευταία αγορά <strong className="font-semibold text-foreground tabular-nums">{fmtDate(row.lastPurchase)}</strong></span>
       </div>
 
-      {row.family && <FamilyWarning row={row} />}
+      {row.family && <FamilyWarning row={row} grouping={grouping} />}
 
       <RemainderTable row={row} />
 
@@ -373,9 +391,26 @@ function ItemDetail({ row }: { row: PurchaseToSalesRow }) {
  * Το ίδιο προϊόν σε δύο κωδικούς, με τις αγορές στον έναν και τις πωλήσεις στον άλλον: τα νούμερα
  * της γραμμής είναι σωστά αλλά παραπλανητικά. Δείχνουμε τι λέει η οικογένεια μαζί.
  */
-function FamilyWarning({ row }: { row: PurchaseToSalesRow }) {
+function FamilyWarning({ row, grouping }: { row: PurchaseToSalesRow; grouping: boolean }) {
+  const router = useRouter();
   const f = row.family!;
   const others = f.members.filter((m) => m.mtrl !== row.mtrl);
+  const [busy, setBusy] = React.useState<number | null>(null);
+
+  // Η επιλογή ζει ΜΟΝΟ στην εφαρμογή — το SoftOne δεν αλλάζει.
+  async function toggle(mtrl: number, same: boolean) {
+    setBusy(mtrl);
+    try {
+      const res = await fetch('/api/admin/reports/item-groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ anchor: row.mtrl, mtrl, same }),
+      });
+      if (res.ok) router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
   return (
     <div className="rounded-md border p-2" style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D` }}>
       <p className="flex items-start gap-1.5 text-(length:--fs-12)">
@@ -386,33 +421,62 @@ function FamilyWarning({ row }: { row: PurchaseToSalesRow }) {
           πωλήσεις στον άλλον, οπότε τα σύνολα αυτής της γραμμής μόνα τους παραπλανούν.
         </span>
       </p>
+      {grouping && (
+        <p className="mt-1.5 text-(length:--fs-11) text-muted-foreground">
+          Τσέκαρε ποιοι κωδικοί είναι όντως <strong className="font-medium text-foreground">το ίδιο προϊόν</strong> με το{' '}
+          <span className="font-medium text-foreground">{row.code}</span>. Η επιλογή μένει στην εφαρμογή — το SoftOne δεν
+          αλλάζει — και θα χρησιμοποιηθεί για την αντιστοίχιση αγορών με πωλήσεις.
+        </p>
+      )}
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[26rem] border-separate border-spacing-0 text-(length:--fs-12)">
           <thead>
             <tr>
+              {grouping && <th className={cn(TH, 'w-8')} title="Ίδιο προϊόν;"><span className="sr-only">Ίδιο προϊόν</span></th>}
               <th className={TH}>Κωδικός</th>
               <th className={TH}>Είδος</th>
               <th className={cn(TH, NUM)}>Αγορές</th>
               <th className={cn(TH, NUM)}>Πωλήσεις</th>
+              <th className={cn(TH, NUM)}>Υπόλοιπο</th>
             </tr>
           </thead>
           <tbody>
-            {f.members.map((m) => (
-              <tr key={m.mtrl} className={m.mtrl === row.mtrl ? 'bg-muted/40' : undefined}>
-                <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>{m.code}</td>
-                <td className={cn(TD, 'max-w-[18rem] truncate')} title={m.name}>{m.name}</td>
-                <td className={cn(TD, NUM, m.side === 'sell' ? 'text-muted-foreground' : undefined)}>
-                  {m.purchasedValue > 0 ? eur.format(m.purchasedValue) : DASH}
-                </td>
-                <td className={cn(TD, NUM, m.side === 'buy' ? 'text-muted-foreground' : undefined)}>
-                  {m.soldValue > 0 ? eur.format(m.soldValue) : DASH}
-                </td>
-              </tr>
-            ))}
+            {f.members.map((m) => {
+              const self = m.mtrl === row.mtrl;
+              return (
+                <tr key={m.mtrl} className={self ? 'bg-muted/40' : undefined}>
+                  {grouping && (
+                    <td className={cn(TD, 'align-middle')}>
+                      <Checkbox
+                        checked={self ? true : !!m.confirmed}
+                        disabled={self || busy === m.mtrl}
+                        onCheckedChange={(v) => toggle(m.mtrl, v === true)}
+                        aria-label={`Το ${m.code} είναι το ίδιο προϊόν με το ${row.code}`}
+                        title={self ? 'Η γραμμή που βλέπεις' : `Ίδιο προϊόν με το ${row.code};`}
+                      />
+                    </td>
+                  )}
+                  <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>{m.code}</td>
+                  <td className={cn(TD, 'max-w-[18rem] truncate')} title={m.name}>{m.name}</td>
+                  <td className={cn(TD, NUM, m.side === 'sell' ? 'text-muted-foreground' : undefined)}>
+                    {m.purchasedValue > 0 ? eur.format(m.purchasedValue) : DASH}
+                  </td>
+                  <td className={cn(TD, NUM, m.side === 'buy' ? 'text-muted-foreground' : undefined)}>
+                    {m.soldValue > 0 ? eur.format(m.soldValue) : DASH}
+                  </td>
+                  <td className={cn(TD, NUM, 'font-medium')} style={m.openValue ? { color: TONE.bad } : undefined}>
+                    {m.openValue ? eur.format(m.openValue) : DASH}
+                  </td>
+                </tr>
+              );
+            })}
             <tr>
-              <td className={cn(TD, 'font-semibold')} colSpan={2}>Μαζί</td>
+              <td className={cn(TD, 'font-semibold')} colSpan={grouping ? 3 : 2}>Μαζί</td>
               <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(f.purchasedValue)}</td>
               <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(f.soldValue)}</td>
+              <td className={cn(TD, NUM, 'font-semibold')} style={f.openValue ? { color: TONE.bad } : undefined}>
+                {f.openValue ? eur.format(f.openValue) : DASH}
+              </td>
             </tr>
           </tbody>
         </table>

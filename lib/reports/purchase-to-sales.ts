@@ -65,7 +65,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   });
 
   const mtrls = [...new Set(lines.map((l) => l.mtrl).filter((n): n is number => n != null && n > 0))];
-  const [items, traders, projects, units, contractLines, stock] = await Promise.all([
+  const [items, traders, projects, units, contractLines, sameAs, stock] = await Promise.all([
     prisma.softoneItem.findMany({ where: { mtrl: { in: mtrls } }, select: { mtrl: true, code: true, name: true, unit1: true, price: true } }),
     prisma.softoneTrader.findMany({ select: { trdr: true, name: true } }),
     prisma.softoneProject.findMany({ select: { prjc: true, code: true, name: true } }),
@@ -74,6 +74,8 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
       where: { mtrl: { not: null }, inactive: false, contract: { prjc: { not: null }, status: { notIn: ['CANCELLED'] } } },
       select: { mtrl: true, unitPrice: true, discount: true, contract: { select: { prjc: true, stage: true, updatedAt: true } } },
     }),
+    // Ποιους κωδικούς έχει επιβεβαιώσει ο χρήστης ως το ίδιο προϊόν.
+    prisma.itemSameAs.findMany({ select: { mtrl: true, groupKey: true } }),
     // Απόθεμα όλων των αποθηκών. ΜΟΝΟ ΘΕΤΙΚΟ μετράει: αρνητικό υπόλοιπο σημαίνει ότι το SoftOne
     // έχει χρεώσει περισσότερα απ' όσα παρέλαβε, όχι ότι χρωστάμε κι άλλη τιμολόγηση.
     prisma.softoneStock.groupBy({ by: ['mtrl'], _sum: { qty: true } }),
@@ -279,6 +281,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
    * γίνονται γραμμή (δεν έχουν αγορά να παρακολουθήσουμε), κι όμως αυτά ακριβώς είναι ο «άλλος
    * κωδικός» που κρύβει τις πωλήσεις.
    */
+  const openOf = new Map(rows.map((r) => [r.mtrl, { qty: r.openQty, value: r.suggestedValue }]));
   const families = buildFamilies(
     [...buckets].map(([mtrl, b]) => ({
       mtrl,
@@ -286,7 +289,10 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
       name: itemOf.get(mtrl)?.name ?? `Είδος #${mtrl}`,
       purchasedValue: round2(b.buy.value),
       soldValue: round2(b.sell.value),
+      openQty: openOf.get(mtrl)?.qty ?? 0,
+      openValue: openOf.get(mtrl)?.value ?? 0,
     })),
+    new Map(sameAs.map((s) => [s.mtrl, s.groupKey])),
   );
   for (const r of rows) {
     const f = families.get(r.mtrl);

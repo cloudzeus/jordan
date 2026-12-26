@@ -11,6 +11,7 @@ const db = {
   purchaseDocType: { findMany: vi.fn() },
   contractLine: { findMany: vi.fn() },
   softoneStock: { groupBy: vi.fn() },
+  itemSameAs: { findMany: vi.fn() },
 };
 vi.mock('@/lib/db', () => ({ prisma: db }));
 vi.mock('@/lib/softone-mirror/read', () => ({ docMirror: async () => ({ freshness: 'fresh', syncedAt: new Date('2026-12-26T08:00:00Z') }) }));
@@ -32,6 +33,7 @@ beforeEach(() => {
   ]);
   db.contractLine.findMany.mockResolvedValue([]);
   db.softoneStock.groupBy.mockResolvedValue([]);
+  db.itemSameAs.findMany.mockResolvedValue([]);
   // Το είδος κρατά τον ΚΩΔΙΚΟ της μονάδας — η αναφορά δείχνει τη σύντμηση.
   db.softoneUnit.findMany.mockResolvedValue([{ code: 101, shortcut: 'τεμ.' }, { code: 102, shortcut: 'm²' }]);
   db.softoneTrader.findMany.mockResolvedValue([

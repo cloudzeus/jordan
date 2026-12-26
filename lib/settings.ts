@@ -242,6 +242,16 @@ export const SETTING_CATALOG: SettingDef[] = [
   { key: 'backups.pgDumpPath',    category: 'backups', label: 'pg_dump path',             description: 'Πλήρες path του εκτελέσιμου pg_dump στον server. Αφήστε κενό για default.', type: 'text', defaultValue: 'pg_dump' },
   { key: 'backups.pgRestorePath', category: 'backups', label: 'pg_restore path',          description: 'Πλήρες path του εκτελέσιμου pg_restore στον server.', type: 'text', defaultValue: 'pg_restore' },
 
+  // Αναφορές
+  {
+    key: 'reports.itemGrouping',
+    category: 'general',
+    label: 'Έλεγχος διπλοκαταχωρημένων ειδών',
+    description: 'Δείχνει στην αναφορά «Αγορές → Πωλήσεις» κουτάκια επιλογής, για να επιβεβαιώσεις ποιοι κωδικοί είναι το ίδιο προϊόν. Κλείσ’ το όταν ολοκληρωθεί ο έλεγχος — οι επιβεβαιώσεις μένουν.',
+    type: 'boolean',
+    defaultValue: true,
+  },
+
   // General
   { key: 'general.defaultLocale', category: 'general', label: 'Default locale', type: 'text', defaultValue: 'el-GR' },
   { key: 'general.timezone',      category: 'general', label: 'Timezone',       type: 'text', defaultValue: 'Europe/Athens' },

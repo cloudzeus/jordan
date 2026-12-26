@@ -2,6 +2,7 @@ import { FiTrendingUp } from 'react-icons/fi';
 import { requirePermission } from '@/lib/rbac';
 import { PageHeader } from '@/components/admin/page-header';
 import { purchaseToSalesReport } from '@/lib/reports/purchase-to-sales';
+import { getSetting } from '@/lib/settings';
 import { PurchaseToSalesReport } from '@/components/admin/purchase-to-sales-report';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,11 @@ export default async function PurchasesToSalesReportPage({
   await requirePermission('metadata.read');
   const { year: yearParam } = await searchParams;
   const asked = Number(yearParam);
-  const report = await purchaseToSalesReport({ year: Number.isInteger(asked) ? asked : null });
+  const [report, grouping] = await Promise.all([
+    purchaseToSalesReport({ year: Number.isInteger(asked) ? asked : null }),
+    // Προσωρινός έλεγχος διπλοκαταχωρημένων ειδών· κλείνει από τις ρυθμίσεις όταν ολοκληρωθεί.
+    getSetting<boolean>('reports.itemGrouping', true),
+  ]);
   const { totals, year, asOf } = report;
 
   const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -41,7 +46,7 @@ export default async function PurchasesToSalesReportPage({
         }
         helpAnchor="purchases-to-sales"
       />
-      <PurchaseToSalesReport report={report} />
+      <PurchaseToSalesReport report={report} grouping={grouping !== false} />
     </div>
   );
 }

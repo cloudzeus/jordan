@@ -42,11 +42,22 @@ export const FAMILY_REASON_LABEL: Record<FamilyReason, string> = {
   similar: 'παρόμοιο όνομα',
 };
 
-export type FamilyItem = { mtrl: number; code: string; name: string; purchasedValue: number; soldValue: number };
+export type FamilyItem = {
+  mtrl: number;
+  code: string;
+  name: string;
+  purchasedValue: number;
+  soldValue: number;
+  /** Τι μένει να τιμολογηθεί σε έργα για ΑΥΤΟΝ τον κωδικό — ώστε να φαίνεται ποιος κρατά υπόλοιπο. */
+  openQty?: number;
+  openValue?: number;
+};
 
 export type FamilyMember = FamilyItem & {
   /** `buy` = μόνο αγορές, `sell` = μόνο πωλήσεις, `both` = και τα δύο στον ίδιο κωδικό. */
   side: 'buy' | 'sell' | 'both';
+  /** Ο χρήστης έχει επιβεβαιώσει ότι αυτό το μέλος είναι το ίδιο προϊόν με τα υπόλοιπα επιβεβαιωμένα. */
+  confirmed?: boolean;
 };
 
 export type ItemFamily = {
@@ -55,6 +66,9 @@ export type ItemFamily = {
   /** Σύνολα της οικογένειας — αυτά βγάζουν νόημα, όχι του κάθε κωδικού χωριστά. */
   purchasedValue: number;
   soldValue: number;
+  openValue: number;
+  /** Πόσα μέλη έχει επιβεβαιώσει ο χρήστης ως το ίδιο προϊόν (0 = δεν έχει ελεγχθεί). */
+  confirmedCount: number;
 };
 
 const EPS = 0.001;
@@ -69,7 +83,7 @@ const sideOf = (i: FamilyItem): FamilyMember['side'] =>
  * Η ομαδοποίηση είναι μεταβατική (single-link): αν το Α μοιάζει με το Β και το Β με το Γ, είναι
  * μία οικογένεια. Γι' αυτό το κατώφλι είναι σφιχτό — αλλιώς όλα τα πλακάκια γίνονται ένα.
  */
-export function buildFamilies(items: FamilyItem[]): Map<number, ItemFamily> {
+export function buildFamilies(items: FamilyItem[], sameAs?: Map<number, string>): Map<number, ItemFamily> {
   const parent = items.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const union = (i: number, j: number) => { parent[find(i)] = find(j); };
@@ -107,6 +121,16 @@ export function buildFamilies(items: FamilyItem[]): Map<number, ItemFamily> {
     if (ix.length < 2) continue;
     const members: FamilyMember[] = ix.map((i) => ({ ...items[i], side: sideOf(items[i]) }));
     /*
+     * Επιβεβαιωμένη ομάδα: ό,τι έχει τσεκάρει ο χρήστης. Μία ανά οικογένεια — αν για κάποιον λόγο
+     * υπάρχουν δύο κλειδιά, κρατάμε το πολυπληθέστερο, ώστε τα κουτάκια να λένε ένα πράγμα.
+     */
+    if (sameAs?.size) {
+      const tally = new Map<string, number>();
+      for (const m of members) { const k = sameAs.get(m.mtrl); if (k) tally.set(k, (tally.get(k) ?? 0) + 1); }
+      const group = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0];
+      for (const m of members) m.confirmed = group != null && sameAs.get(m.mtrl) === group;
+    }
+    /*
      * Ενδιαφέρει μόνο όταν η οικογένεια έχει ΚΑΙ αγορές ΚΑΙ πωλήσεις, αλλά κάποιο μέλος είναι
      * μονόπλευρο: τότε τα νούμερα αυτού του κωδικού, μόνα τους, παραπλανούν («στο ράφι» ή
      * «πουλήθηκαν περισσότερα απ' όσα αγοράστηκαν»). Αν ΟΛΑ τα μέλη αγοράζουν και πουλάνε, κάθε
@@ -120,6 +144,8 @@ export function buildFamilies(items: FamilyItem[]): Map<number, ItemFamily> {
       members: members.sort((a, b) => b.purchasedValue + b.soldValue - (a.purchasedValue + a.soldValue)),
       purchasedValue: famBought,
       soldValue: famSold,
+      openValue: members.reduce((t, m) => t + (m.openValue ?? 0), 0),
+      confirmedCount: members.filter((m) => m.confirmed).length,
     };
     for (const m of members) out.set(m.mtrl, fam);
   }

@@ -58,6 +58,27 @@ describe('οικογένειες ειδών', () => {
     expect(fams.size).toBe(0);
   });
 
+  it('οι επιβεβαιώσεις του χρήστη σημαδεύουν τα μέλη της ομάδας', () => {
+    const items = [
+      item(60, '0000265', 'ΠΡΟΜΗΘΕΙΑ ΥΛΙΚΟΥ ΤΣΙΜΕΝΤΟΚΟΝΙΑΣ', 12780, 0),
+      item(61, 'DA.BETCI/FK000000', 'Προμήθεια υλικού τσιμεντοκονίας', 0, 38764),
+      item(62, '0000499', 'ΠΡΟΜΗΘΕΙΑ ΥΛΙΚΟΥ ΤΣΙΜΕΝΤΟΚΟΝΙΑΣ', 0, 5152),
+    ];
+    const fams = buildFamilies(items, new Map([[60, 'g1'], [61, 'g1']]));
+    const f = fams.get(60)!;
+    expect(f.confirmedCount).toBe(2);
+    expect(f.members.find((m) => m.mtrl === 62)?.confirmed).toBe(false);
+  });
+
+  it('το υπόλοιπο κάθε κωδικού αθροίζεται στην οικογένεια', () => {
+    const fams = buildFamilies([
+      { ...item(70, 'A', 'Πλακάκι Ζελίζ πράσινο', 1000, 0), openValue: 676, openQty: 400 },
+      { ...item(71, 'B', 'Πλακάκι Ζελίζ πράσινο', 0, 1500), openValue: 0, openQty: 0 },
+    ]);
+    expect(fams.get(70)?.openValue).toBe(676);
+    expect(fams.get(70)?.confirmedCount).toBe(0);
+  });
+
   it('μοναχικό είδος δεν είναι οικογένεια', () => {
     expect(buildFamilies([item(40, 'X', 'Κάτι μοναδικό εντελώς', 10, 0)]).size).toBe(0);
   });
