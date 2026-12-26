@@ -265,12 +265,30 @@ export function TradersView({
     const qs = p.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
+  /** Δεύτερο φίλτρο, ΜΟΝΟ στους συνεργάτες: η κατηγορία τους. Καθαρίζει μόλις αλλάξει πλακίδιο. */
+  const [category, setCategory] = React.useState<string | null>(null);
+  const partnerCategories = React.useMemo(() => {
+    const m = new Map<string, { name: string; color: string | null; count: number }>();
+    for (const r of rows) {
+      const c = r.partner;
+      if (!c?.categoryId || !c.categoryName) continue;
+      const e = m.get(c.categoryId);
+      if (e) e.count += 1;
+      else m.set(c.categoryId, { name: c.categoryName, color: c.categoryColor, count: 1 });
+    }
+    return [...m.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => a.name.localeCompare(b.name, 'el'));
+  }, [rows]);
+
   const visible = React.useMemo(() => {
-    if (activeType == null) return rows;
-    if (activeType === 'rare') return rows.filter((r) => r.roles.some((x) => RARE_ROLES.has(x)));
-    return rows.filter((r) => r.roles.includes(activeType));
-  }, [rows, activeType]);
+    const base = activeType == null ? rows
+      : activeType === 'rare' ? rows.filter((r) => r.roles.some((x) => RARE_ROLES.has(x)))
+        : rows.filter((r) => r.roles.includes(activeType));
+    if (activeType !== 'partner' || !category) return base;
+    return base.filter((r) => r.partner?.categoryId === category);
+  }, [rows, activeType, category]);
   const active = activeType == null ? null : activeType === 'rare' ? RARE : ROLE_META[activeType];
+  // Το φίλτρο κατηγορίας αφορά μόνο τους συνεργάτες — δεν επιβιώνει σε άλλο πλακίδιο.
+  if (activeType !== 'partner' && category) setCategory(null);
 
   const sync = async () => {
     setBusy(true);
@@ -531,6 +549,16 @@ export function TradersView({
         )}
       </div>
 
+      {activeType === 'partner' && partnerCategories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-(length:--fs-11) font-semibold uppercase tracking-wide text-muted-foreground">Κατηγορία</span>
+          <CatChip active={category == null} onClick={() => setCategory(null)} label="Όλες" count={partnerCategories.reduce((s, c) => s + c.count, 0)} color="#404040" />
+          {partnerCategories.map((c) => (
+            <CatChip key={c.id} active={category === c.id} onClick={() => setCategory(category === c.id ? null : c.id)} label={c.name} count={c.count} color={c.color ?? '#737373'} />
+          ))}
+        </div>
+      )}
+
       <div className="rounded-md border border-border bg-white shadow-fluent-2">
         <div className="flex flex-wrap items-center gap-3 border-b border-border bg-neutral-4 px-3 py-2.5">
           <h2 className="text-(length:--fs-14) font-semibold text-foreground" style={active ? { color: active.color } : undefined}>
@@ -674,6 +702,18 @@ function LocalContactPanel({ row }: { row: ContactRow }) {
         Οι ενέργειές της είναι στο μενού ⋮ της γραμμής.
       </p>
     </div>
+  );
+}
+
+function CatChip({ active, onClick, label, count, color }: { active: boolean; onClick: () => void; label: string; count: number; color: string }) {
+  return (
+    <button
+      type="button" onClick={onClick} aria-pressed={active}
+      className={cn('cursor-pointer rounded-full border px-2.5 py-1 text-(length:--fs-12) transition-colors', !active && 'border-border text-muted-foreground hover:bg-muted')}
+      style={active ? { borderColor: `${color}66`, backgroundColor: `${color}14`, color, fontWeight: 600 } : undefined}
+    >
+      {label} <span className="tabular-nums opacity-70">{count}</span>
+    </button>
   );
 }
 

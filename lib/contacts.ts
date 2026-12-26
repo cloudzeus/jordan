@@ -133,15 +133,15 @@ export function mergeContacts(
       if (!row.roles.includes('partner')) row.roles.push('partner');
       row.partnerId = p.id;
       row.partner = p;
-      if (!row.note && p.specialty) row.note = p.specialty;
+      if (!row.note) row.note = p.categoryName ?? p.specialty;
       continue;
     }
     rows.push({
       trdr: PARTNER_BASE - rows.length, sodtype: 0, kind: 'Συνεργάτης', code: '', name: p.name,
-      afm: p.afm, doy: null, profession: p.specialty, address: null, district: null, zip: null,
+      afm: p.afm, doy: null, profession: p.categoryName ?? p.specialty, address: null, district: null, zip: null,
       city: p.city, phone: p.phone ?? p.mobile, phone2: p.phone ? p.mobile : null, fax: null,
       email: p.email, webpage: null, docCount: 0,
-      roles: ['partner'], note: p.specialty, partnerId: p.id, partner: p,
+      roles: ['partner'], note: p.categoryName ?? p.specialty, partnerId: p.id, partner: p,
     });
     if (key != null) byAfm.set(key, rows.length - 1);
   }

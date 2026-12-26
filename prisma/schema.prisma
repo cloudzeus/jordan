@@ -2744,35 +2744,39 @@ enum PartnerType {
 }
 
 model Partner {
-  id        String      @id @default(cuid())
-  type      PartnerType @default(COMPANY)
+  id         String           @id @default(cuid())
+  type       PartnerType      @default(COMPANY)
   // Εταιρία: name = επωνυμία, tradeName = διακριτικός τίτλος.
   // Πρόσωπο: firstName + lastName· το name κρατά το «Επώνυμο Όνομα» για ταξινόμηση/αναζήτηση.
-  name      String
-  tradeName String?
-  firstName String?
-  lastName  String?
-  specialty String? // ιδιότητα / ειδικότητα (π.χ. «Αρχιτέκτονας», «Ηλεκτρολόγος»)
-  afm       String?
-  doy       String?
-  country   String?     @default("GR")
-  address   String?
-  city      String?
-  zip       String?
-  phone     String?
-  mobile    String?
-  email     String?
-  website   String?
-  notes     String?
-  isActive  Boolean     @default(true)
-  userId    String?     @unique // φυσικό πρόσωπο: πρόσβαση στο portal ο ίδιος (ρόλος COLLABORATOR)
-  user      User?       @relation("PartnerSelfUser", fields: [userId], references: [id], onDelete: SetNull)
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  name       String
+  tradeName  String?
+  firstName  String?
+  lastName   String?
+  specialty  String? // ελεύθερη ιδιότητα, για ό,τι δεν χωρά η κατηγορία
+  /// Η κατηγορία του, από τη λίστα που κρατά ο χρήστης (PartnerCategory).
+  categoryId String?
+  category   PartnerCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  afm        String?
+  doy        String?
+  country    String?          @default("GR")
+  address    String?
+  city       String?
+  zip        String?
+  phone      String?
+  mobile     String?
+  email      String?
+  website    String?
+  notes      String?
+  isActive   Boolean          @default(true)
+  userId     String?          @unique // φυσικό πρόσωπο: πρόσβαση στο portal ο ίδιος (ρόλος COLLABORATOR)
+  user       User?            @relation("PartnerSelfUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
 
   contacts  PartnerContact[]
   customers PartnerCustomer[]
   projects  PartnerProject[]
+  works     PartnerWork[]
 
   @@index([name])
   @@index([afm])
@@ -3696,6 +3700,46 @@ model ProjectTaskFile {
 
   @@id([taskId, fileId])
   @@index([fileId])
+}
+
+/// Κατηγορία συνεργάτη — ΛΙΣΤΑ ΠΟΥ ΚΡΑΤΑ Ο ΧΡΗΣΤΗΣ, όχι enum: προσθέτει όσες θέλει
+/// («Αρχιτεκτονικό γραφείο», «Συνεργείο», «Υλικά οικοδομών»). Ένας συνεργάτης, μία κατηγορία.
+model PartnerCategory {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  /// Χρώμα του σήματος στο πελατολόγιο (#RRGGBB)· κενό = ουδέτερο.
+  color     String?
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  partners  Partner[]
+
+  @@index([isActive, sortOrder])
+}
+
+/// Εργασία που μπορεί να αναλάβει ένας συνεργάτης («Τοποθέτηση πλακιδίων», «Στεγάνωση»).
+/// Από εδώ βγαίνει σε ποιους στέλνουμε αίτημα προσφοράς για μια εργασία του έργου.
+model WorkType {
+  id        String        @id @default(cuid())
+  name      String        @unique
+  sortOrder Int           @default(0)
+  isActive  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  partners  PartnerWork[]
+
+  @@index([isActive, sortOrder])
+}
+
+model PartnerWork {
+  partnerId String
+  workId    String
+  partner   Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  work      WorkType @relation(fields: [workId], references: [id], onDelete: Cascade)
+
+  @@id([partnerId, workId])
+  @@index([workId])
 }
 
 // Templates εργασιών: ονομασμένο σύνολο tasks με σχετική έναρξη (εργάσιμες από την αρχή) και εξαρτήσεις.

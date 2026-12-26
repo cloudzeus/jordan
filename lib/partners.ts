@@ -28,6 +28,9 @@ export const partnerInput = z
     firstName: opt(100),
     lastName: opt(100),
     specialty: opt(120),
+    categoryId: opt(40),
+    /** Τι εργασίες αναλαμβάνει — ids από το WorkType. Κενό για όσους δεν εκτελούν. */
+    workIds: z.array(z.string().trim().min(1)).max(60).default([]),
     afm: opt(20),
     doy: opt(120),
     country: opt(3),
@@ -73,6 +76,7 @@ function toData(input: PartnerInput) {
     firstName: isPerson ? input.firstName : null,
     lastName: isPerson ? input.lastName : null,
     specialty: input.specialty,
+    categoryId: input.categoryId,
     afm: input.afm ? input.afm.replace(/\s+/g, '').toUpperCase() : null,
     doy: input.doy,
     country: input.country ? input.country.toUpperCase() : 'GR',
@@ -88,6 +92,11 @@ export type PartnerListRow = {
   name: string;
   tradeName: string | null;
   specialty: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryColor: string | null;
+  /** Ονόματα εργασιών που αναλαμβάνει, ταξινομημένα. */
+  works: string[];
   afm: string | null;
   city: string | null;
   phone: string | null;
@@ -105,14 +114,22 @@ export type PartnerListRow = {
 export async function listPartners(): Promise<PartnerListRow[]> {
   const rows = await prisma.partner.findMany({
     orderBy: { name: 'asc' },
-    include: { _count: { select: { contacts: true, customers: true, projects: true } }, customers: { select: { trdr: true } } },
+    include: {
+      _count: { select: { contacts: true, customers: true, projects: true } },
+      customers: { select: { trdr: true } },
+      category: { select: { name: true, color: true } },
+      works: { select: { work: { select: { name: true, sortOrder: true } } } },
+    },
   });
   const trdrs = [...new Set(rows.flatMap((r) => r.customers.map((c) => c.trdr)))];
   const names = new Map(
     (await prisma.softoneTrader.findMany({ where: { trdr: { in: trdrs } }, select: { trdr: true, name: true } })).map((t) => [t.trdr, t.name]),
   );
   return rows.map((r) => ({
-    id: r.id, type: r.type, name: r.name, tradeName: r.tradeName, specialty: r.specialty, afm: r.afm, city: r.city,
+    id: r.id, type: r.type, name: r.name, tradeName: r.tradeName, specialty: r.specialty,
+    categoryId: r.categoryId, categoryName: r.category?.name ?? null, categoryColor: r.category?.color ?? null,
+    works: r.works.map((w) => w.work).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'el')).map((w) => w.name),
+    afm: r.afm, city: r.city,
     phone: r.phone, mobile: r.mobile, email: r.email, isActive: r.isActive,
     contactCount: r._count.contacts, customerCount: r._count.customers, projectCount: r._count.projects,
     customers: r.customers.map((c) => names.get(c.trdr) ?? `#${c.trdr}`).join(', '),
@@ -123,7 +140,8 @@ export async function listPartners(): Promise<PartnerListRow[]> {
 export type PartnerDetail = {
   partner: {
     id: string; type: PartnerType; name: string; tradeName: string | null; firstName: string | null; lastName: string | null;
-    specialty: string | null; afm: string | null; doy: string | null; country: string | null; address: string | null;
+    specialty: string | null; categoryId: string | null; workIds: string[];
+    afm: string | null; doy: string | null; country: string | null; address: string | null;
     city: string | null; zip: string | null; phone: string | null; mobile: string | null; email: string | null;
     website: string | null; notes: string | null; isActive: boolean; createdAt: string; updatedAt: string;
   };
@@ -139,6 +157,7 @@ export async function getPartnerDetail(id: string): Promise<PartnerDetail | null
       contacts: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }] },
       customers: { orderBy: { createdAt: 'asc' } },
       projects: { orderBy: { createdAt: 'asc' } },
+      works: { select: { workId: true } },
     },
   });
   if (!p) return null;
@@ -154,9 +173,9 @@ export async function getPartnerDetail(id: string): Promise<PartnerDetail | null
   const projPerCustomer = new Map<number, number>();
   for (const x of projects) if (x.trdr != null) projPerCustomer.set(x.trdr, (projPerCustomer.get(x.trdr) ?? 0) + 1);
 
-  const { contacts, customers, projects: links, ...rest } = p;
+  const { contacts, customers, projects: links, works, ...rest } = p;
   return {
-    partner: { ...rest, createdAt: rest.createdAt.toISOString(), updatedAt: rest.updatedAt.toISOString() },
+    partner: { ...rest, workIds: works.map((w) => w.workId), createdAt: rest.createdAt.toISOString(), updatedAt: rest.updatedAt.toISOString() },
     contacts: contacts.map((c) => ({ id: c.id, name: c.name, role: c.role, phone: c.phone, mobile: c.mobile, email: c.email, notes: c.notes, isPrimary: c.isPrimary })),
     customers: customers.map((c) => {
       const t = tById.get(c.trdr);
@@ -183,12 +202,20 @@ async function mustExist(id: string) {
 }
 
 export async function createPartner(input: PartnerInput) {
-  return prisma.partner.create({ data: toData(input), select: { id: true, name: true } });
+  return prisma.partner.create({
+    data: { ...toData(input), works: { create: input.workIds.map((workId) => ({ workId })) } },
+    select: { id: true, name: true },
+  });
 }
 
 export async function updatePartner(id: string, input: PartnerInput) {
   await mustExist(id);
-  return prisma.partner.update({ where: { id }, data: toData(input), select: { id: true, name: true } });
+  // Οι εργασίες ξαναγράφονται ολόκληρες: η φόρμα στέλνει πάντα την πλήρη λίστα.
+  return prisma.partner.update({
+    where: { id },
+    data: { ...toData(input), works: { deleteMany: {}, create: input.workIds.map((workId) => ({ workId })) } },
+    select: { id: true, name: true },
+  });
 }
 
 export async function deletePartner(id: string) {

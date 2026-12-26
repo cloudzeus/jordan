@@ -163,6 +163,14 @@ export function PartnerExpandPanel({ row, canManage }: { row: PartnerListRow; ca
             </span>
             <span className="min-w-0 truncate text-(length:--fs-14) font-semibold">{p.name}</span>
             {p.tradeName && <span className="truncate text-(length:--fs-12) text-muted-foreground">«{p.tradeName}»</span>}
+            {row.categoryName && (
+              <span
+                className="rounded-sm px-1.5 py-0.5 text-(length:--fs-11) font-medium"
+                style={{ color: row.categoryColor ?? '#404040', backgroundColor: `${row.categoryColor ?? '#737373'}1A` }}
+              >
+                {row.categoryName}
+              </span>
+            )}
             {p.specialty && <span className="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--fs-11)">{p.specialty}</span>}
             <span className={cn('ml-auto inline-flex items-center gap-1 text-(length:--fs-12)', !p.isActive && 'text-muted-foreground')} style={p.isActive ? { color: '#047857' } : undefined}>
               {p.isActive ? <><FiCheck className="size-3.5" aria-hidden /> Ενεργός</> : <><FiSlash className="size-3.5" aria-hidden /> Ανενεργός</>}
@@ -182,6 +190,14 @@ export function PartnerExpandPanel({ row, canManage }: { row: PartnerListRow; ca
             <Info icon={<FiGlobe />} label="Ιστότοπος">{p.website ? <a className="hover:underline" href={p.website} target="_blank" rel="noreferrer">{p.website.replace(/^https?:\/\//, '')}</a> : null}</Info>
             {company && <Info icon={<FiStar />} label="Κύριο πρόσωπο">{primary ? `${primary.name}${primary.role ? ` · ${primary.role}` : ''}` : null}</Info>}
           </div>
+          {row.works.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-(length:--fs-11) font-semibold uppercase tracking-wide text-muted-foreground">Αναλαμβάνει</span>
+              {row.works.map((w) => (
+                <span key={w} className="rounded-full border border-emerald-500/30 bg-emerald-50 px-2 py-0.5 text-(length:--fs-11) text-emerald-800">{w}</span>
+              ))}
+            </div>
+          )}
           {p.notes && <p className="whitespace-pre-wrap rounded-md bg-muted/50 px-3 py-2 text-(length:--fs-12)">{p.notes}</p>}
           {!company && (
             <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-card px-3 py-2">

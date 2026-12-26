@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import {
-  FiBriefcase, FiUser, FiUsers, FiMapPin, FiPhone, FiFileText, FiSearch, FiLoader, FiCheck, FiLink, FiDownloadCloud,
+  FiBriefcase, FiUser, FiUsers, FiMapPin, FiPhone, FiFileText, FiSearch, FiLoader, FiCheck, FiLink, FiDownloadCloud, FiPlus, FiTool,
 } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FormSection, FormSelect, RowHint, Segmented, fieldCls } from '@/components/admin/form-kit';
 import type { PartnerDetail, PartnerLinkOptions } from '@/lib/partners';
+import type { PartnerTaxonomy } from '@/lib/partner-taxonomy';
 import { emitPartnerChanged } from './partner-events';
 
 /** Επιλογές συσχέτισης (όλοι οι πελάτες, έργα με πελάτη) — έρχονται μία φορά από τη σελίδα. */
@@ -60,20 +61,120 @@ function DialogShell({
   );
 }
 
+// ── Οι δύο λίστες του χρήστη: κατηγορία και εργασίες ─────────────────────────────────────────
+
+/** Προσθήκη νέας τιμής στη λίστα, από την ίδια τη φόρμα. Επιστρέφει τη γραμμή που δημιουργήθηκε. */
+async function addEntry(kind: 'category' | 'work', name: string): Promise<{ id: string; name: string } | null> {
+  const res = await fetch('/api/admin/partners/taxonomy', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, name }),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) { toast.error(d.error ?? 'Αποτυχία προσθήκης'); return null; }
+  return d;
+}
+
+/** Κουμπί «+ Νέα…» που γίνεται πεδίο. Κοινό για τις δύο λίστες. */
+function AddInline({ kind, label, onAdded }: { kind: 'category' | 'work'; label: string; onAdded: (row: { id: string; name: string }) => void }) {
+  const [editing, setEditing] = React.useState(false);
+  const [name, setName] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const save = async () => {
+    const v = name.trim();
+    if (v.length < 2) { setEditing(false); setName(''); return; }
+    setBusy(true);
+    const row = await addEntry(kind, v);
+    setBusy(false);
+    if (row) { onAdded(row); setName(''); setEditing(false); }
+  };
+  if (!editing) {
+    return (
+      <Button type="button" variant="secondary" size="sm" className="h-7 text-(length:--fs-12)" onClick={() => setEditing(true)}>
+        <FiPlus aria-hidden className="mr-1 size-3" /> {label}
+      </Button>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Input
+        autoFocus value={name} onChange={(e) => setName(e.target.value)} className="h-7 w-48 text-(length:--fs-12)"
+        aria-label={label} placeholder="Όνομα…"
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } if (e.key === 'Escape') { setEditing(false); setName(''); } }}
+      />
+      <Button type="button" size="sm" className="h-7" onClick={() => void save()} disabled={busy}>
+        {busy ? <FiLoader aria-hidden className="size-3 animate-spin" /> : <FiCheck aria-hidden className="size-3" />}
+      </Button>
+    </span>
+  );
+}
+
+function CategoryField({ value, onChange, tax, onAdded }: {
+  value: string; onChange: (v: string) => void; tax: PartnerTaxonomy;
+  onAdded: (kind: 'category' | 'work', row: { id: string; name: string }) => void;
+}) {
+  return (
+    <Field label="Κατηγορία" htmlFor="partner-category">
+      <div className="flex items-center gap-1.5">
+        <FormSelect
+          id="partner-category" value={value} onChange={onChange} className="min-w-0 flex-1"
+          opts={tax.categories} placeholder="Χωρίς κατηγορία" ariaLabel="Κατηγορία συνεργάτη"
+        />
+        <AddInline kind="category" label="Νέα" onAdded={(row) => { onAdded('category', row); onChange(row.id); }} />
+      </div>
+    </Field>
+  );
+}
+
+function WorksField({ value, onChange, tax, onAdded }: {
+  value: string[]; onChange: (v: string[]) => void; tax: PartnerTaxonomy;
+  onAdded: (kind: 'category' | 'work', row: { id: string; name: string }) => void;
+}) {
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="space-y-2">
+      {tax.works.length === 0
+        ? <p className="text-(length:--fs-12) text-muted-foreground">Η λίστα εργασιών είναι άδεια — πρόσθεσε την πρώτη.</p>
+        : (
+          <ul className="flex flex-wrap gap-1.5">
+            {tax.works.map((w) => {
+              const on = value.includes(w.id);
+              return (
+                <li key={w.id}>
+                  <button
+                    type="button" onClick={() => toggle(w.id)} aria-pressed={on}
+                    className={cn(
+                      'cursor-pointer rounded-full border px-2.5 py-1 text-(length:--fs-12) transition-colors',
+                      on ? 'border-emerald-500/40 bg-emerald-50 font-medium text-emerald-800' : 'border-border text-muted-foreground hover:bg-muted',
+                    )}
+                  >
+                    {on && <FiCheck aria-hidden className="mr-1 inline size-3" />}{w.name}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      <AddInline kind="work" label="Νέα εργασία" onAdded={(row) => { onAdded('work', row); onChange([...value, row.id]); }} />
+    </div>
+  );
+}
+
 // ── Συνεργάτης: δημιουργία / επεξεργασία ──────────────────────────────────────────────────────
 
 type Form = {
   type: 'COMPANY' | 'PERSON'; name: string; tradeName: string; firstName: string; lastName: string; specialty: string;
+  categoryId: string; workIds: string[];
   afm: string; doy: string; country: string; address: string; city: string; zip: string;
   phone: string; mobile: string; email: string; website: string; notes: string; isActive: boolean;
 };
 const EMPTY: Form = {
-  type: 'COMPANY', name: '', tradeName: '', firstName: '', lastName: '', specialty: '', afm: '', doy: '', country: 'GR',
+  type: 'COMPANY', name: '', tradeName: '', firstName: '', lastName: '', specialty: '', categoryId: '', workIds: [],
+  afm: '', doy: '', country: 'GR',
   address: '', city: '', zip: '', phone: '', mobile: '', email: '', website: '', notes: '', isActive: true,
 };
 const fromDetail = (p: PartnerDetail['partner']): Form => ({
   type: p.type, name: p.type === 'COMPANY' ? p.name : '', tradeName: p.tradeName ?? '', firstName: p.firstName ?? '', lastName: p.lastName ?? '',
-  specialty: p.specialty ?? '', afm: p.afm ?? '', doy: p.doy ?? '', country: p.country ?? 'GR', address: p.address ?? '', city: p.city ?? '',
+  specialty: p.specialty ?? '', categoryId: p.categoryId ?? '', workIds: p.workIds,
+  afm: p.afm ?? '', doy: p.doy ?? '', country: p.country ?? 'GR', address: p.address ?? '', city: p.city ?? '',
   zip: p.zip ?? '', phone: p.phone ?? '', mobile: p.mobile ?? '', email: p.email ?? '', website: p.website ?? '', notes: p.notes ?? '', isActive: p.isActive,
 });
 
@@ -104,6 +205,23 @@ export function PartnerFormDialog({
       else setLoading(true);
     }
   }
+  // Οι δύο λίστες (κατηγορίες, εργασίες) έρχονται μία φορά με το άνοιγμα και μεγαλώνουν επιτόπου.
+  const [tax, setTax] = React.useState<PartnerTaxonomy>({ categories: [], works: [] });
+  React.useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    fetch('/api/admin/partners/taxonomy', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: PartnerTaxonomy | null) => { if (alive && d) setTax(d); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [open]);
+  const addToTax = React.useCallback((kind: 'category' | 'work', row: { id: string; name: string }) => {
+    setTax((s) => (kind === 'category'
+      ? { ...s, categories: [...s.categories, { ...row, color: null }] }
+      : { ...s, works: [...s.works, row] }));
+  }, []);
+
   React.useEffect(() => {
     if (!open || !partnerId) return;
     fetchDetail(partnerId)
@@ -197,9 +315,16 @@ export function PartnerFormDialog({
                 <Field label="Όνομα" htmlFor="partner-firstName"><Input {...inp('firstName')} /></Field>
               </div>
             )}
-            <Field label={company ? 'Αντικείμενο / ειδικότητα' : 'Ιδιότητα / ειδικότητα'} htmlFor="partner-specialty">
-              <Input {...inp('specialty')} placeholder={company ? 'π.χ. Τεχνική εταιρία, Εργολάβος' : 'π.χ. Αρχιτέκτονας, Ηλεκτρολόγος'} />
-            </Field>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <CategoryField value={f.categoryId} onChange={(v) => set('categoryId')(v)} tax={tax} onAdded={addToTax} />
+              <Field label="Ελεύθερη ιδιότητα — ό,τι δεν λέει η κατηγορία" htmlFor="partner-specialty">
+                <Input {...inp('specialty')} placeholder={company ? 'π.χ. εξειδίκευση σε ξενοδοχεία' : 'π.χ. στατικός'} />
+              </Field>
+            </div>
+          </FormSection>
+
+          <FormSection tone="emerald" icon={<FiTool />} title="Τι εργασίες αναλαμβάνει" aside="από εδώ βγαίνει σε ποιον στέλνουμε αίτημα προσφοράς">
+            <WorksField value={f.workIds} onChange={(v) => setF((s) => ({ ...s, workIds: v }))} tax={tax} onAdded={addToTax} />
           </FormSection>
 
           <FormSection tone="amber" icon={<FiFileText />} title="Φορολογικά">
