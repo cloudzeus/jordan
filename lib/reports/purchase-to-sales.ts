@@ -1,11 +1,14 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
-import { buildFamilies, pickPrimary, proposeFactor, type ItemFamily } from './item-families-core';
+import {
+  buildFamilies, pickPrimary, proposeFactor,
+  type FamilyMember, type ItemFamily, type MergedFamily,
+} from './item-families-core';
 import { classifyPurchase, creditReturnsGoods, purchaseSeriesMap, PURCHASE_KIND_LABEL, type PurchaseKind } from '@/lib/purchase-kinds';
 import {
   LINES_PER_ITEM, soldStateOf, totalsOf,
-  type PendingSplit, type ProjectRemainder, type PurchaseToSalesReport, type PurchaseToSalesRow, type ReportLine,
+  type PendingSplit, type ProjectRemainder, type ResolutionKind, type PurchaseToSalesReport, type PurchaseToSalesRow, type ReportLine,
 } from './purchase-to-sales-core';
 import type { PriceSource } from './pending-invoicing-core';
 
@@ -65,7 +68,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   });
 
   const mtrls = [...new Set(lines.map((l) => l.mtrl).filter((n): n is number => n != null && n > 0))];
-  const [items, traders, projects, units, contractLines, sameAs, splitRows, stock] = await Promise.all([
+  const [items, traders, projects, units, contractLines, sameAs, splitRows, resolutionRows, stock] = await Promise.all([
     prisma.softoneItem.findMany({ where: { mtrl: { in: mtrls } }, select: { mtrl: true, code: true, name: true, unit1: true, price: true } }),
     prisma.softoneTrader.findMany({ select: { trdr: true, name: true, sodtype: true } }),
     prisma.softoneProject.findMany({ select: { prjc: true, code: true, name: true, trdr: true } }),
@@ -77,6 +80,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
     // Ποιους κωδικούς έχει επιβεβαιώσει ο χρήστης ως το ίδιο προϊόν.
     prisma.itemSameAs.findMany({ select: { mtrl: true, groupKey: true, retired: true, qtyFactor: true } }),
     prisma.pendingInvoiceSplit.findMany({ orderBy: { createdAt: 'asc' } }),
+    prisma.pendingResolution.findMany(),
     // Απόθεμα όλων των αποθηκών. ΜΟΝΟ ΘΕΤΙΚΟ μετράει: αρνητικό υπόλοιπο σημαίνει ότι το SoftOne
     // έχει χρεώσει περισσότερα απ' όσα παρέλαβε, όχι ότι χρωστάμε κι άλλη τιμολόγηση.
     prisma.softoneStock.groupBy({ by: ['mtrl'], _sum: { qty: true } }),
@@ -383,58 +387,112 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
    */
   const mergedDone = new Set<ItemFamily>();
   for (const f of new Set(families.values())) {
-    const picked = f.members.filter((m) => m.confirmed).map((m) => m.mtrl);
-    if (picked.length < 2 || mergedDone.has(f)) continue;
+    if (mergedDone.has(f)) continue;
+    const confirmedAll = f.members.filter((m) => m.confirmed);
+    if (confirmedAll.length < 2) continue;
     mergedDone.add(f);
-    const confirmed = f.members.filter((m) => m.confirmed);
-    const primary = pickPrimary(confirmed) ?? confirmed[0];
+    for (const m of confirmedAll) m.factor = factorRows.get(m.mtrl) ?? null;
 
     /*
-     * Μονάδες: τα σύνολα εκφράζονται στη μονάδα του ΚΥΡΙΟΥ κωδικού. Ό,τι μετριέται αλλιώς
-     * μετατρέπεται με τον συντελεστή που επιβεβαίωσε ο χρήστης· όπου δεν υπάρχει, η ποσότητα ΔΕΝ
-     * μπαίνει στο άθροισμα (η αξία σε € μπαίνει πάντα) και ο κωδικός λέγεται στον χρήστη.
+     * Μια επιβεβαιωμένη ομάδα μπορεί να κρύβει ΠΑΝΩ ΑΠΟ ΕΝΑ προϊόν: στη ZELLIGE DARK GREEN μαζί με
+     * το πλακάκι (Τεμ./Μετ²) είχε μπει και το bullnose (Μέτρα) — άλλο πράγμα. Τα χωρίζουμε σε
+     * υποομάδες: ό,τι μετατρέπεται στη μονάδα του κύριου κωδικού είναι ένα προϊόν, και κάθε άλλη
+     * μονάδα φτιάχνει το δικό της. Έτσι καμιά ποσότητα δεν χάνεται και κανένα «Μένουν» δεν βγαίνει
+     * ψεύτικο μηδέν.
      */
-    const factorOf = new Map<number, number>();
-    const notConverted: string[] = [];
-    for (const m of confirmed) {
-      if (m.mtrl === primary.mtrl) { factorOf.set(m.mtrl, 1); continue; }
+    const primaryAll = pickPrimary(confirmedAll) ?? confirmedAll[0];
+    const unitKey = (m: FamilyMember) => (m.unit ?? '').toLowerCase();
+    const factorToPrimary = (m: FamilyMember): number | null => {
+      if (m.mtrl === primaryAll.mtrl) return 1;
       const k = factorRows.get(m.mtrl);
-      if (k != null && k > 0) { factorOf.set(m.mtrl, k); continue; }
-      const same = (m.unit ?? '').toLowerCase() === (primary.unit ?? '').toLowerCase();
-      if (same) { factorOf.set(m.mtrl, 1); continue; }
-      m.proposedFactor = proposeFactor({ unit: m.unit, name: m.name }, { unit: primary.unit, name: primary.name });
-      notConverted.push(m.code);
-    }
-    for (const m of confirmed) m.factor = factorRows.get(m.mtrl) ?? null;
-
-    const sum = picked.reduce(
-      (t, m) => {
-        const b = buckets.get(m);
-        if (b) {
-          const k = factorOf.get(m) ?? 0; // 0 = δεν μετατράπηκε: μένει έξω από τις ποσότητες
-          t.pq += b.buy.qty * k; t.pv += b.buy.value;
-          t.sq += Math.max(0, b.sell.qty) * k; t.sv += b.sell.value;
-        }
-        return t;
-      },
-      { pq: 0, pv: 0, sq: 0, sv: 0 },
-    );
-    const cost = sum.pq > 0 ? sum.pv / sum.pq : null;
-    const rem = remaindersFor(picked.filter((m) => factorOf.has(m)), cost, factorOf);
-    f.merged = {
-      codes: confirmed.map((m) => m.code),
-      unit: primary.unit ?? null,
-      notConverted,
-      primaryCode: primary.code,
-      primaryMtrl: primary.mtrl,
-      purchasedQty: round2(sum.pq),
-      purchasedValue: round2(sum.pv),
-      soldQty: round2(sum.sq),
-      soldValue: round2(sum.sv),
-      openQty: round2(rem.reduce((t, r) => t + r.openQty, 0)),
-      openValue: round2(rem.reduce((t, r) => t + (r.suggestedValue ?? 0), 0)),
-      remainders: rem,
+      if (k != null && k > 0) return k;
+      return unitKey(m) === unitKey(primaryAll) ? 1 : null;
     };
+
+    const head: FamilyMember[] = [];
+    const rest = new Map<string, FamilyMember[]>();
+    for (const m of confirmedAll) {
+      if (factorToPrimary(m) != null) head.push(m);
+      else rest.set(unitKey(m), [...(rest.get(unitKey(m)) ?? []), m]);
+    }
+
+    /** Φτιάχνει τα ενωμένα νούμερα για μία υποομάδα — ένα πραγματικό προϊόν. */
+    const mergeOf = (members: FamilyMember[]): MergedFamily | null => {
+      if (members.length === 0) return null;
+      const primary = pickPrimary(members) ?? members[0];
+      const factorOf = new Map<number, number>();
+      const notConverted: string[] = [];
+      for (const m of members) {
+        if (m.mtrl === primary.mtrl) { factorOf.set(m.mtrl, 1); continue; }
+        const k = factorRows.get(m.mtrl);
+        if (k != null && k > 0) { factorOf.set(m.mtrl, k); continue; }
+        if (unitKey(m) === unitKey(primary)) { factorOf.set(m.mtrl, 1); continue; }
+        m.proposedFactor = proposeFactor({ unit: m.unit, name: m.name }, { unit: primary.unit, name: primary.name });
+        notConverted.push(m.code);
+      }
+      const mtrls = members.map((m) => m.mtrl);
+      const sum = mtrls.reduce(
+        (t, m) => {
+          const b = buckets.get(m);
+          if (b) {
+            const k = factorOf.get(m) ?? 0; // 0 = δεν μετατράπηκε: μένει έξω από τις ποσότητες
+            t.pq += b.buy.qty * k; t.pv += b.buy.value;
+            t.sq += Math.max(0, b.sell.qty) * k; t.sv += b.sell.value;
+          }
+          return t;
+        },
+        { pq: 0, pv: 0, sq: 0, sv: 0 },
+      );
+      const cost = sum.pq > 0 ? sum.pv / sum.pq : null;
+      const rem = remaindersFor(mtrls.filter((m) => factorOf.has(m)), cost, factorOf);
+      return {
+        codes: members.map((m) => m.code),
+        unit: primary.unit ?? null,
+        notConverted,
+        primaryCode: primary.code,
+        primaryMtrl: primary.mtrl,
+        purchasedQty: round2(sum.pq),
+        purchasedValue: round2(sum.pv),
+        soldQty: round2(sum.sq),
+        soldValue: round2(sum.sv),
+        openQty: round2(rem.reduce((t, r) => t + r.openQty, 0)),
+        openValue: round2(rem.reduce((t, r) => t + (r.suggestedValue ?? 0), 0)),
+        remainders: rem,
+      };
+    };
+
+    // Υποομάδα με έναν μόνο κωδικό δεν είναι «ένωση»: η γραμμή του τον δείχνει ήδη μόνη της.
+    const others = [...rest.values()].filter((g) => g.length >= 2).map(mergeOf).filter((m): m is MergedFamily => m != null);
+    const headMerged = head.length >= 2 ? mergeOf(head) : null;
+    if (headMerged) f.merged = headMerged;
+    else if (others.length) f.merged = others.shift()!;
+    if (others.length) f.mergedOthers = others;
+    /** Κωδικοί που ο χρήστης σημάδεψε αλλά δεν μπήκαν σε καμία ένωση — στέκονται μόνοι τους. */
+    const inMerge = new Set([...(f.merged?.codes ?? []), ...others.flatMap((o) => o.codes)]);
+    const alone = confirmedAll.filter((m) => !inMerge.has(m.code)).map((m) => m.code);
+    if (alone.length && f.merged) f.merged.standalone = alone;
+  }
+
+  /*
+   * Τακτοποιημένες εκκρεμότητες: ό,τι μπήκε στη συνολική τιμή του έργου (ή γράφτηκε στις απώλειες)
+   * δεν τιμολογείται ξεχωριστά. Μένει ορατό, σημαδεμένο, αλλά ΕΞΩ από τα σύνολα.
+   */
+  const resolvedOf = new Map(resolutionRows.map((r) => [`${r.mtrl}:${r.prjc}`, { kind: r.kind as ResolutionKind, note: r.note }]));
+  const tagResolved = (mtrl: number, rem: ProjectRemainder[]) => {
+    for (const rm of rem) rm.resolved = resolvedOf.get(`${mtrl}:${rm.prjc ?? 0}`);
+  };
+  const openValueOf = (rem: ProjectRemainder[]) => round2(rem.filter((r) => !r.resolved).reduce((t, r) => t + (r.suggestedValue ?? 0), 0));
+  for (const r of rows) {
+    tagResolved(r.mtrl, r.remainders);
+    r.suggestedValue = openValueOf(r.remainders);
+  }
+  for (const f of new Set(families.values())) {
+    for (const m of [f.merged, ...(f.mergedOthers ?? [])]) {
+      if (!m) continue;
+      tagResolved(m.primaryMtrl, m.remainders);
+      m.openQty = round2(m.remainders.filter((r) => !r.resolved).reduce((t, r) => t + r.openQty, 0));
+      m.openValue = openValueOf(m.remainders);
+    }
   }
 
   for (const r of rows) {
@@ -474,6 +532,9 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
 
   return {
     rows, totals: totalsOf(rows), years, year,
+    resolutions: resolutionRows.map((r) => ({
+      mtrl: r.mtrl, prjc: r.prjc, kind: r.kind as ResolutionKind, note: r.note,
+    })),
     asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,
     customers, projectList, splits,
   };

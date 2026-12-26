@@ -4641,3 +4641,24 @@ model PaymentProjectMatch {
   @@index([trdr])
   @@index([prjc])
 }
+
+/// Πώς τακτοποιήθηκε μια εκκρεμότητα τιμολόγησης, χωρίς να κοπεί παραστατικό.
+enum PendingResolutionKind {
+  IN_CONTRACT /// Περιλαμβάνεται στη συνολική τιμή του έργου
+  WRITE_OFF /// Απώλεια, φύρα ή δείγμα — δεν τιμολογείται
+  IGNORE /// Λάθος καταχώρηση — αγνόησέ το
+}
+
+/// Τακτοποίηση εκκρεμότητας (είδος × έργο). Ζει ΜΟΝΟ στην εφαρμογή — το SoftOne δεν αλλάζει.
+model PendingResolution {
+  mtrl      Int
+  prjc      Int /// 0 = χωρίς έργο
+  kind      PendingResolutionKind
+  note      String?
+  userId    String?
+  userEmail String?
+  createdAt DateTime              @default(now())
+
+  @@id([mtrl, prjc])
+  @@index([prjc])
+}

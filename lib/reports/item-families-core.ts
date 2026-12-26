@@ -100,6 +100,8 @@ export type ItemFamily = {
    * συμψηφιστούν οι κωδικοί μεταξύ τους. Μπαίνει από τον server όταν υπάρχουν ≥2 επιβεβαιωμένα.
    */
   merged?: MergedFamily;
+  /** Άλλα προϊόντα μέσα στην ίδια ομάδα (π.χ. το bullnose δίπλα στο πλακάκι). */
+  mergedOthers?: MergedFamily[];
 };
 
 export type MergedFamily = {
@@ -108,6 +110,8 @@ export type MergedFamily = {
   unit: string | null;
   /** Κωδικοί που δεν μετατράπηκαν (δεν υπάρχει συντελεστής): οι ποσότητές τους ΔΕΝ μπήκαν στα σύνολα. */
   notConverted: string[];
+  /** Κωδικοί που ο χρήστης σημάδεψε αλλά δεν δένουν με καμία ένωση — στέκονται μόνοι τους. */
+  standalone?: string[];
   /** Ο κωδικός που κρατάμε — του προμηθευτή. Οι υπόλοιποι αποσύρονται. */
   primaryCode: string;
   primaryMtrl: number;
@@ -187,14 +191,17 @@ export function buildFamilies(items: FamilyItem[], sameAs?: Map<number, string>)
      */
     const famBought = members.reduce((t, m) => t + m.purchasedValue, 0);
     const famSold = members.reduce((t, m) => t + m.soldValue, 0);
-    if (famBought <= EPS || famSold <= EPS || !members.some((m) => m.side !== 'both')) continue;
+    const confirmedCount = members.filter((m) => m.confirmed).length;
+    // Ό,τι έχει επιβεβαιώσει ο χρήστης μένει πάντα: το είπε ο ίδιος ότι είναι ένα προϊόν.
+    const misleading = famBought > EPS && famSold > EPS && members.some((m) => m.side !== 'both');
+    if (confirmedCount < 2 && !misleading) continue;
     const fam: ItemFamily = {
       reason: reasons.get(root) ?? 'similar',
       members: members.sort((a, b) => b.purchasedValue + b.soldValue - (a.purchasedValue + a.soldValue)),
       purchasedValue: famBought,
       soldValue: famSold,
       openValue: members.reduce((t, m) => t + (m.openValue ?? 0), 0),
-      confirmedCount: members.filter((m) => m.confirmed).length,
+      confirmedCount,
     };
     for (const m of members) out.set(m.mtrl, fam);
   }

@@ -81,6 +81,8 @@ export type ProjectRemainder = {
   siblingInvoiced?: { code: string; qty: number }[];
   /** Τιμολογήθηκε στον πελάτη του έργου αλλά ΧΩΡΙΣ έργο πάνω στο παραστατικό — μετρήθηκε κανονικά. */
   offProjectQty?: number;
+  /** Τακτοποιήθηκε χωρίς τιμολόγιο (π.χ. μέσα στην τιμή του έργου) — βγαίνει από τα σύνολα. */
+  resolved?: { kind: ResolutionKind; note: string | null };
 };
 
 export type PurchaseToSalesRow = {
@@ -155,6 +157,15 @@ export type PurchaseToSalesReport = {
   projectList: { prjc: number; label: string; trdr: number | null }[];
   /** Η μοιρασιά που έχει ήδη καταχωρήσει ο χρήστης. */
   splits: PendingSplit[];
+  resolutions: { mtrl: number; prjc: number; kind: ResolutionKind; note: string | null }[];
+};
+
+export type ResolutionKind = 'IN_CONTRACT' | 'WRITE_OFF' | 'IGNORE';
+
+export const RESOLUTION_LABEL: Record<ResolutionKind, string> = {
+  IN_CONTRACT: 'Μέσα στην τιμή του έργου',
+  WRITE_OFF: 'Απώλεια ή δείγμα',
+  IGNORE: 'Λάθος καταχώρηση',
 };
 
 export type PendingSplit = {
@@ -198,15 +209,15 @@ export function totalsOf(rows: PurchaseToSalesRow[]): PurchaseToSalesTotals {
     t.soldValue += r.soldValue;
     t.margin += r.margin ?? 0;
     t.stillOwnedValue += r.stillOwnedValue;
-    const merged = r.family?.merged;
-    if (!merged) {
-      t.suggestedValue += r.suggestedValue;
-      continue;
+    const blocks = [r.family?.merged, ...(r.family?.mergedOthers ?? [])].filter((m) => m != null);
+    // Κάθε ένωση μετριέται μία φορά· ο κωδικός που δεν μπήκε σε καμία κρατά το δικό του υπόλοιπο.
+    for (const m of blocks) {
+      const key = m.codes.join('+');
+      if (countedGroups.has(key)) continue;
+      countedGroups.add(key);
+      t.suggestedValue += m.openValue;
     }
-    const key = merged.codes.join('+');
-    if (countedGroups.has(key)) continue;
-    countedGroups.add(key);
-    t.suggestedValue += merged.openValue;
+    if (!blocks.some((m) => m.codes.includes(r.code))) t.suggestedValue += r.suggestedValue;
   }
   return t;
 }

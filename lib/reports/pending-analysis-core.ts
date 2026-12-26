@@ -23,6 +23,7 @@ export type Verdict =
   | 'sibling-invoiced'
   | 'delivered-not-invoiced'
   | 'prepaid-undelivered'
+  | 'awaiting-goods'
   | 'in-stock'
   | 'service'
   | 'prepaid'
@@ -33,6 +34,7 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   'sibling-invoiced': 'Τιμολογήθηκε σε άλλον κωδικό του ίδιου προϊόντος',
   'delivered-not-invoiced': 'Παραδόθηκε με δελτίο και δεν τιμολογήθηκε',
   'prepaid-undelivered': 'Ο πελάτης πλήρωσε και δεν το έχει πάρει',
+  'awaiting-goods': 'Πληρωμένο — το εμπόρευμα δεν έχει έρθει ακόμη',
   'in-stock': 'Δεν παραδόθηκε — κάθεται στην αποθήκη',
   service: 'Υπηρεσία ή κόστος — συνήθως μπαίνει μέσα στο τιμολόγιο του έργου',
   prepaid: 'Ο πελάτης έχει δώσει προκαταβολή — τιμολόγησέ το',
@@ -44,6 +46,7 @@ export const VERDICT_TONE: Record<Verdict, 'good' | 'warn' | 'bad' | 'info'> = {
   'sibling-invoiced': 'good',
   'delivered-not-invoiced': 'bad',
   'prepaid-undelivered': 'warn',
+  'awaiting-goods': 'info',
   'in-stock': 'info',
   service: 'info',
   prepaid: 'warn',
@@ -138,7 +141,8 @@ export function findDiscrepancies(a: {
   if (negative.length) {
     out.push({ kind: 'qty', tone: 'bad', text: `Αρνητικό απόθεμα: ${negative.map((s) => `${s.whouse} ${q(s.qty)}`).join(' · ')}.` });
   }
-  if (a.ledger.paid > a.ledger.charged + 1) {
+  const notReceived = m.receivedQty < EPS && m.purchasedQty < EPS;
+  if (a.ledger.paid > a.ledger.charged + 1 && !notReceived) {
     out.push({ kind: 'money', tone: 'warn', text: `Ο πελάτης έχει πληρώσει ${money(a.ledger.paid)} και έχει χρεωθεί ${money(a.ledger.charged)} — προκαταβολή ${money(a.ledger.paid - a.ledger.charged)}.` });
   }
   if (a.ledger.unassignedPayments > 0) {
@@ -174,6 +178,17 @@ export function judge(a: Omit<PendingAnalysis, 'verdict' | 'reason' | 'resolutio
     };
   }
   if (a.ledger.paid > a.ledger.charged + 1 && a.movement.deliveredQty + a.movement.invoicedQty < 0.001 && a.openQty > 0) {
+    /*
+     * Αν το υλικό δεν έχει καν παραληφθεί (ούτε δελτίο, ούτε απόθεμα), δεν φταίει κανείς: το
+     * εμπόρευμα ταξιδεύει. Είναι κατάσταση, όχι λάθος.
+     */
+    if (a.movement.receivedQty < 0.001 && a.stockQty < 0.001) {
+      return {
+        verdict: 'awaiting-goods',
+        reason: `Ο ${a.customer ?? 'πελάτης'} έχει πληρώσει ${money(a.ledger.paid)} και το εμπόρευμα δεν έχει παραληφθεί ακόμη.`,
+        resolution: 'Τιμολόγησε μόλις έρθει και παραδοθεί.',
+      };
+    }
     return {
       verdict: 'prepaid-undelivered',
       reason: `Ο ${a.customer ?? 'πελάτης'} έχει πληρώσει ${money(a.ledger.paid)} και δεν έχει πάρει ακόμη το είδος.`,

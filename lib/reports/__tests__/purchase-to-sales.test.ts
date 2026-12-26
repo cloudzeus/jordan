@@ -13,6 +13,7 @@ const db = {
   softoneStock: { groupBy: vi.fn() },
   itemSameAs: { findMany: vi.fn() },
   pendingInvoiceSplit: { findMany: vi.fn() },
+  pendingResolution: { findMany: vi.fn() },
 };
 vi.mock('@/lib/db', () => ({ prisma: db }));
 vi.mock('@/lib/softone-mirror/read', () => ({ docMirror: async () => ({ freshness: 'fresh', syncedAt: new Date('2026-12-26T08:00:00Z') }) }));
@@ -36,6 +37,7 @@ beforeEach(() => {
   db.softoneStock.groupBy.mockResolvedValue([]);
   db.itemSameAs.findMany.mockResolvedValue([]);
   db.pendingInvoiceSplit.findMany.mockResolvedValue([]);
+  db.pendingResolution.findMany.mockResolvedValue([]);
   // Το είδος κρατά τον ΚΩΔΙΚΟ της μονάδας — η αναφορά δείχνει τη σύντμηση.
   db.softoneUnit.findMany.mockResolvedValue([{ code: 101, shortcut: 'τεμ.' }, { code: 102, shortcut: 'm²' }]);
   db.softoneTrader.findMany.mockResolvedValue([
@@ -340,5 +342,46 @@ describe('διπλοκαταχωρημένα είδη', () => {
     const rep = await purchaseToSalesReport({ year: null });
     const row = rep.rows.find((r) => r.mtrl === 10)!;
     expect(row.remainders.map((r) => r.openQty)).toEqual([100]);
+  });
+
+  it('μια ομάδα με δύο διαφορετικά προϊόντα σπάει σε δύο ενώσεις', async () => {
+    // Πλακάκι σε m² (10, 20) και bullnose σε μέτρα (30, 31): ο χρήστης τα σημάδεψε όλα μαζί.
+    db.softoneItem.findMany.mockResolvedValue([
+      { mtrl: 10, code: 'Π001', name: 'ZELLIGE DARK GREEN', unit1: '102', price: 0 },
+      { mtrl: 20, code: 'AM.Z/DAGR', name: 'ΠΛΑΚΑΚΙΑ ZELLIGE DARK GREEN', unit1: '102', price: 0 },
+      { mtrl: 30, code: 'Π002', name: 'ZELLIGE BULLNOSE DARK GREEN', unit1: '103', price: 0 },
+      { mtrl: 31, code: 'AM.Z/BLDG', name: 'ΠΛΑΚΑΚΙΑ ZELLIGE BULLNOSE DARK GREEN', unit1: '103', price: 0 },
+    ]);
+    db.softoneUnit.findMany.mockResolvedValue([
+      { code: 102, shortcut: 'm²' },
+      { code: 103, shortcut: 'Μέτρα' },
+    ]);
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([
+      line(1, 10, 5, 500, 7), line(1, 20, 5, 500, 7),
+      line(1, 30, 4, 200, 7), line(1, 31, 4, 200, 7),
+    ]);
+    db.itemSameAs.findMany.mockResolvedValue([10, 20, 30, 31].map((mtrl) => ({ mtrl, groupKey: 'g1', retired: false })));
+
+    const { rows } = await purchaseToSalesReport();
+    const f = rows.find((r) => r.code === 'AM.Z/DAGR')!.family!;
+    // Τα m² μαζί, τα μέτρα χωριστά — ποτέ τα δύο προϊόντα σε ένα άθροισμα.
+    expect(f.merged!.codes.sort()).toEqual(['AM.Z/DAGR', 'Π001']);
+    expect(f.merged!.unit).toBe('m²');
+    expect(f.mergedOthers?.[0].codes.sort()).toEqual(['AM.Z/BLDG', 'Π002']);
+    expect(f.mergedOthers?.[0].unit).toBe('Μέτρα');
+  });
+
+  it('τακτοποιημένη εκκρεμότητα βγαίνει από τα σύνολα', async () => {
+    db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1, 7)]);
+    db.softoneMtrLine.findMany.mockResolvedValue([line(1, 10, 100, 3000, 7)]);
+    db.pendingResolution.findMany.mockResolvedValue([{ mtrl: 10, prjc: 7, kind: 'IN_CONTRACT', note: null }]);
+
+    const { rows, totals } = await purchaseToSalesReport();
+    const row = rows.find((r) => r.mtrl === 10)!;
+    // Η γραμμή μένει ορατή και σημαδεμένη, αλλά δεν μετράει στα €.
+    expect(row.remainders[0].resolved?.kind).toBe('IN_CONTRACT');
+    expect(row.suggestedValue).toBe(0);
+    expect(totals.suggestedValue).toBe(0);
   });
 });

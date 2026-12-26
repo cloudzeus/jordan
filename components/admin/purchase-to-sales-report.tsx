@@ -15,9 +15,9 @@ import { PendingAnalysisDialog } from '@/components/admin/pending-analysis-dialo
 import type { PendingAnalysis } from '@/lib/reports/pending-analysis-core';
 import { ExpandableDocRow } from '@/components/admin/document-expand';
 import {
-  SOLD_STATES, SOLD_STATE_LABEL, SOLD_STATE_TONE, totalsOf,
+  RESOLUTION_LABEL, SOLD_STATES, SOLD_STATE_LABEL, SOLD_STATE_TONE, totalsOf,
   type ProjectRemainder, type PurchaseToSalesReport as Report, type PurchaseToSalesRow,
-  type ReportLine, type SoldFilter,
+  type ReportLine, type ResolutionKind, type SoldFilter,
 } from '@/lib/reports/purchase-to-sales-core';
 import { PRICE_SOURCE_LABEL, PRICE_SOURCE_TONE } from '@/lib/reports/pending-invoicing-core';
 import { FAMILY_REASON_LABEL, type ItemFamily } from '@/lib/reports/item-families-core';
@@ -68,14 +68,14 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
     const groups = new Set<string>();
     let n = 0;
     for (const r of data) {
-      const m = r.family?.merged;
-      if (m) {
-        if (m.remainders.length === 0) continue;
+      const blocks = [r.family?.merged, ...(r.family?.mergedOthers ?? [])].filter((m) => m != null);
+      for (const m of blocks) {
         const k = m.codes.join('+');
-        if (groups.has(k)) continue;
+        if (groups.has(k) || !m.remainders.some((x) => !x.resolved)) continue;
         groups.add(k);
         n += 1;
-      } else if (r.remainders.length > 0) n += 1;
+      }
+      if (!blocks.some((m) => m.codes.includes(r.code)) && r.remainders.some((x) => !x.resolved)) n += 1;
     }
     return n;
   }, [data]);
@@ -89,10 +89,11 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
       cell: ({ row }) => <span className="font-mono whitespace-nowrap">{row.original.code}</span>,
     },
     {
-      // Χωρίς `size`: απλώνει στον ελεύθερο χώρο (growColumnId).
-      id: 'name', accessorFn: (r) => `${r.name} ${r.suppliers.join(' ')} ${r.customers.join(' ')} ${r.projects.join(' ')} ${r.purchaseProjects.join(' ')}`, header: 'Προϊόν',
+      // Απλώνει στον ελεύθερο χώρο (growColumnId), αλλά με όριο: χωρίς αυτό μια τεράστια λίστα
+      // προμηθευτών τράβαγε τη στήλη και έκρυβε το ίδιο το όνομα.
+      id: 'name', accessorFn: (r) => `${r.name} ${r.suppliers.join(' ')} ${r.customers.join(' ')} ${r.projects.join(' ')} ${r.purchaseProjects.join(' ')}`, header: 'Προϊόν', size: 300, maxSize: 420,
       cell: ({ row }) => (
-        <span className="block min-w-0">
+        <span className="block min-w-0 max-w-[26rem]">
           <span className="block truncate font-medium" title={row.original.name}>
             {row.original.family && (
               <FiAlertTriangle
@@ -103,10 +104,15 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
             )}
             {row.original.name}
           </span>
-          <span className="block truncate text-(length:--fs-11) text-muted-foreground">
+          <span
+            className="block truncate text-(length:--fs-11) text-muted-foreground"
+            title={row.original.suppliers.join(' · ')}
+          >
             {row.original.family
               ? `το ίδιο προϊόν και σε ${row.original.family.members.length - 1} ακόμη ${row.original.family.members.length === 2 ? 'κωδικό' : 'κωδικούς'} — δες το αναλυτικό`
-              : row.original.suppliers.length ? `από ${row.original.suppliers.join(' · ')}` : 'χωρίς προμηθευτή'}
+              : row.original.suppliers.length
+                ? `από ${row.original.suppliers.slice(0, 2).join(' · ')}${row.original.suppliers.length > 2 ? ` +${row.original.suppliers.length - 2}` : ''}`
+                : 'χωρίς προμηθευτή'}
           </span>
         </span>
       ),
@@ -339,38 +345,71 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
  * Από εδώ ο χρήστης μοιράζει το υπόλοιπο σε πελάτες και έργα — σχέδιο τιμολόγησης μέσα στην
  * εφαρμογή, κανένα παραστατικό δεν κόβεται.
  */
+/** Μια γραμμή εκκρεμότητας: ένα προϊόν (ή μία ένωση κωδικών) σε ένα έργο. */
+type PendingLine = {
+  key: string; mtrl: number; code: string; name: string; unit: string | null;
+  prjc: number | null; project: string; qty: number; value: number; grouped: boolean;
+  resolved: { kind: ResolutionKind; note: string | null } | null;
+};
+
 function PendingTotals({ report }: { report: Report }) {
   const router = useRouter();
-  const lines = React.useMemo(() => {
-    const out: {
-      key: string; mtrl: number; code: string; name: string; unit: string | null;
-      prjc: number | null; project: string; qty: number; value: number; grouped: boolean;
-    }[] = [];
+  const all = React.useMemo(() => {
+    const out: PendingLine[] = [];
     const seen = new Set<string>();
-    for (const r of report.rows) {
-      const m = r.family?.merged;
-      const src = m ? (m.remainders as ProjectRemainder[]) : r.remainders;
-      const code = m ? m.codes.join(' + ') : r.code;
-      const mtrl = m ? m.primaryMtrl : r.mtrl;
-      if (m) {
-        const k = m.codes.join('+');
-        if (seen.has(k)) continue;
-        seen.add(k);
-      }
-      for (const rem of src) {
-        if ((rem.suggestedValue ?? 0) <= 0 && rem.openQty <= 0) continue;
+    const push = (
+      mtrl: number, code: string, name: string, unit: string | null, grouped: boolean, rem: ProjectRemainder[],
+    ) => {
+      for (const r of rem) {
+        if (!r.resolved && (r.suggestedValue ?? 0) <= 0 && r.openQty <= 0) continue;
         out.push({
-          key: `${mtrl}:${rem.prjc}`,
-          mtrl, code, name: r.name, unit: m ? m.unit : r.unit,
-          prjc: rem.prjc, project: rem.label,
-          qty: rem.openQty, value: rem.suggestedValue ?? 0, grouped: !!m,
+          key: `${mtrl}:${r.prjc ?? 0}`,
+          mtrl, code, name, unit,
+          prjc: r.prjc, project: r.label,
+          qty: r.openQty, value: r.suggestedValue ?? 0, grouped,
+          resolved: r.resolved ?? null,
         });
+      }
+    };
+    for (const r of report.rows) {
+      const blocks = [r.family?.merged, ...(r.family?.mergedOthers ?? [])].filter((m) => m != null);
+      if (blocks.length) {
+        // Η ίδια ένωση εμφανίζεται σε κάθε κωδικό της ομάδας: μέτρα την ΜΙΑ φορά.
+        for (const m of blocks) {
+          const k = m.codes.join('+');
+          if (seen.has(k)) continue;
+          seen.add(k);
+          push(m.primaryMtrl, m.codes.join(' + '), r.name, m.unit, true, m.remainders);
+        }
+        // Σημαδεμένος κωδικός που δεν μπήκε σε καμία ένωση κρατά τη δική του γραμμή.
+        const inMerge = blocks.some((m) => m.codes.includes(r.code));
+        if (!inMerge) push(r.mtrl, r.code, r.name, r.unit, false, r.remainders);
+      } else {
+        push(r.mtrl, r.code, r.name, r.unit, false, r.remainders);
       }
     }
     return out.sort((a, b) => b.value - a.value);
   }, [report.rows]);
 
-  const total = lines.reduce((t, l) => t + l.value, 0);
+  const [q, setQ] = React.useState('');
+  const [view, setView] = React.useState<'open' | 'resolved' | 'all'>('open');
+  const [onlyValued, setOnlyValued] = React.useState(false);
+
+  const lines = React.useMemo(() => {
+    const needle = q.trim().toLocaleLowerCase('el');
+    return all.filter((l) => {
+      if (view === 'open' && l.resolved) return false;
+      if (view === 'resolved' && !l.resolved) return false;
+      if (onlyValued && l.value <= 0) return false;
+      if (!needle) return true;
+      return `${l.code} ${l.name} ${l.project}`.toLocaleLowerCase('el').includes(needle);
+    });
+  }, [all, q, view, onlyValued]);
+
+  const openCount = all.filter((l) => !l.resolved).length;
+  const resolvedCount = all.length - openCount;
+
+  const total = lines.filter((l) => !l.resolved).reduce((t, l) => t + l.value, 0);
   const [open, setOpen] = React.useState<string | null>(null);
   const [analysis, setAnalysis] = React.useState<(typeof lines)[number] | null>(null);
   const [anData, setAnData] = React.useState<PendingAnalysis | null>(null);
@@ -402,12 +441,51 @@ function PendingTotals({ report }: { report: Report }) {
   return (
     <section className="rounded-md border p-2 sm:p-3" style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D` }}>
       <h2 className="text-(length:--fs-13) font-semibold">
-        Σύνολο ατιμολόγητων <span className="font-normal text-muted-foreground">({lines.length} γραμμές)</span>
+        Σύνολο ατιμολόγητων
       </h2>
       <p className="mt-0.5 text-(length:--fs-11) text-muted-foreground">
-        Ό,τι παραδόθηκε σε έργο και δεν έχει τιμολογηθεί, αφού αφαιρεθεί η αποθήκη. Πάτα «Μοίρασε» για να ορίσεις σε
-        ποιον πελάτη και ποιο έργο θα τιμολογηθεί. Είναι σχέδιο — δεν κόβεται παραστατικό.
+        Ό,τι παραδόθηκε σε έργο και δεν έχει τιμολογηθεί, αφού αφαιρεθεί η αποθήκη. <strong>Ανάλυση</strong> για να
+        δεις γιατί εκκρεμεί, <strong>Μοίρασε</strong> για να ορίσεις πελάτη και έργο, <strong>Τακτοποίησε</strong> για
+        ό,τι μπήκε ήδη στη συνολική τιμή του έργου. Είναι σχέδιο — δεν κόβεται παραστατικό.
       </p>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Ψάξε κωδικό, προϊόν ή έργο…"
+          className="h-8 w-56 rounded-md border bg-background px-2 text-(length:--fs-12) outline-hidden focus:ring-3 focus:ring-ring/30"
+        />
+        <div className="flex gap-1">
+          {([
+            ['open', `Ανοιχτές (${openCount})`],
+            ['resolved', `Τακτοποιημένες (${resolvedCount})`],
+            ['all', `Όλες (${all.length})`],
+          ] as const).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              className={cn(
+                'rounded-xs border px-2 py-0.5 text-(length:--fs-11) font-medium',
+                view === v ? 'border-foreground/30 bg-foreground/10' : 'hover:bg-muted',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-1.5 text-(length:--fs-11)">
+          <Checkbox
+            className="size-4 border-foreground/40 bg-background"
+            checked={onlyValued}
+            onCheckedChange={(v) => setOnlyValued(v === true)}
+          />
+          Μόνο με αξία
+        </label>
+        <span className="ml-auto text-(length:--fs-11) text-muted-foreground">{lines.length} γραμμές</span>
+      </div>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[30rem] border-separate border-spacing-0 text-(length:--fs-12) [&_td]:align-middle">
           <thead>
@@ -439,9 +517,16 @@ function PendingTotals({ report }: { report: Report }) {
                     <td className={cn(TD, NUM, 'font-medium')}>
                       {qtyFmt.format(l.qty)}{l.unit ? <span className="ml-0.5 text-(length:--fs-10) text-muted-foreground">{l.unit}</span> : null}
                     </td>
-                    <td className={cn(TD, NUM, 'font-medium')} style={{ color: TONE.warn }}>{eur.format(l.value)}</td>
+                    <td className={cn(TD, NUM, 'font-medium')} style={{ color: l.resolved ? undefined : TONE.warn }}>
+                      {l.resolved ? <s className="text-muted-foreground">{eur.format(l.value)}</s> : eur.format(l.value)}
+                    </td>
                     <td className={cn(TD, NUM)} style={done > 0 ? { color: TONE.good } : undefined}>
-                      {done > 0 ? `${qtyFmt.format(done)} / ${qtyFmt.format(l.qty)}` : DASH}
+                      {l.resolved ? (
+                        <span className="rounded-xs px-1 text-(length:--fs-10) font-medium" style={{ background: `${TONE.good}1A`, color: TONE.good }}
+                          title={l.resolved.note ?? undefined}>
+                          {RESOLUTION_LABEL[l.resolved.kind]}
+                        </span>
+                      ) : done > 0 ? `${qtyFmt.format(done)} / ${qtyFmt.format(l.qty)}` : DASH}
                     </td>
                     <td className={cn(TD, 'whitespace-nowrap text-right')}>
                       <button
@@ -455,10 +540,11 @@ function PendingTotals({ report }: { report: Report }) {
                       <button
                         type="button"
                         onClick={() => setOpen(isOpen ? null : l.key)}
-                        className="rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) font-medium hover:bg-muted"
+                        className="mr-1 rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) font-medium hover:bg-muted"
                       >
                         {isOpen ? 'Κλείσε' : mine.length ? `Μοιρασιά (${mine.length})` : 'Μοίρασε'}
                       </button>
+                      <ResolveButton line={l} onChanged={() => router.refresh()} />
                     </td>
                   </tr>
                   {isOpen && (
@@ -499,6 +585,59 @@ function PendingTotals({ report }: { report: Report }) {
         />
       )}
     </section>
+  );
+}
+
+/**
+ * Τακτοποίηση χωρίς τιμολόγιο: τις περισσότερες φορές το υλικό είναι ήδη μέσα στη συνολική τιμή του
+ * έργου. Το σημαδεύεις, βγαίνει από τα σύνολα και μένει ορατό στις «Τακτοποιημένες».
+ */
+function ResolveButton({ line, onChanged }: { line: PendingLine; onChanged: () => void }) {
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+
+  async function save(kind: ResolutionKind | null) {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/reports/pending-resolution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mtrl: line.mtrl, prjc: line.prjc ?? 0, kind }),
+      });
+      if (res.ok) { setOpen(false); onChanged(); }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (line.resolved) {
+    return (
+      <button type="button" onClick={() => save(null)} disabled={busy}
+        className="rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) font-medium hover:bg-muted disabled:opacity-50">
+        Ξανάνοιξέ το
+      </button>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}
+        className="rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) font-medium hover:bg-muted">
+        Τακτοποίησε
+      </button>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {(Object.keys(RESOLUTION_LABEL) as ResolutionKind[]).map((k) => (
+        <button key={k} type="button" onClick={() => save(k)} disabled={busy}
+          className="rounded-xs border px-1.5 py-0.5 text-(length:--fs-11) hover:bg-muted disabled:opacity-50">
+          {RESOLUTION_LABEL[k]}
+        </button>
+      ))}
+      <button type="button" onClick={() => setOpen(false)} className="text-(length:--fs-11) text-muted-foreground underline underline-offset-2">
+        άκυρο
+      </button>
+    </span>
   );
 }
 
