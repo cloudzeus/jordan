@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
 import { classifyByFincode, classifyPurchase, purchaseSeriesMap } from '@/lib/purchase-kinds';
+import { isRefundSeries } from './treasury-core';
 import { ageOpenDocs, balanceTotals, type BalanceDoc, type BalanceRow, type BalancesReport } from './balances-core';
 
 const PURCHASES = 1251;
@@ -20,7 +21,15 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * Χρέωση = τιμολόγια μείον πιστωτικά. Πληρωμή = οι εισπράξεις/πληρωμές του καθρέφτη, που κρατά
  * όλα τα παραστατικά του SoftOne από όλες τις χρήσεις — άρα το υπόλοιπο είναι σωρευτικό.
  */
-export async function balancesReport(today: Date = new Date()): Promise<BalancesReport> {
+export async function balancesReport(year: number | null = null, now: Date = new Date()): Promise<BalancesReport> {
+  /*
+   * Με επιλεγμένη χρήση δείχνουμε τα υπόλοιπα ΟΠΩΣ ΗΤΑΝ στο κλείσιμό της: μετράνε όσα παραστατικά
+   * και όσες πληρωμές είχαν γίνει ως τότε. Έτσι το υπόλοιπο μένει αληθινό υπόλοιπο — αν κρατούσαμε
+   * μόνο τα παραστατικά της χρονιάς, μια πληρωμή του επόμενου Ιανουαρίου θα έδειχνε χρέος.
+   */
+  const yearEnd = year != null ? `${year}-12-31` : null;
+  const today = yearEnd != null && yearEnd < now.toISOString().slice(0, 10) ? new Date(`${yearEnd}T23:59:59Z`) : now;
+  const upTo = (day: string | null) => day != null && (yearEnd == null || day <= yearEnd);
   const [heads, saleSeries, purchaseSeries, trdLines, traders, mirror] = await Promise.all([
     prisma.softoneFindoc.findMany({
       where: { sosource: { in: [PURCHASES, SALES] }, isCancel: 0 },
@@ -32,10 +41,17 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
     prisma.softoneTrader.findMany({ where: { sodtype: { in: [12, 13] } }, select: { trdr: true, code: true, name: true, sodtype: true } }),
     docMirror(),
   ]);
-  const cashHeads = await prisma.softoneFindoc.findMany({
-    where: { sosource: { in: [PAYOUT, CASH] }, isCancel: 0 },
-    select: { findoc: true, sosource: true, trnDate: true },
-  });
+  const [cashHeads, cashSeries] = await Promise.all([
+    prisma.softoneFindoc.findMany({
+      where: { sosource: { in: [PAYOUT, CASH] }, isCancel: 0 },
+      select: { findoc: true, sosource: true, series: true, trnDate: true },
+    }),
+    prisma.softoneDocSeries.findMany({
+      where: { sosource: { in: [PAYOUT, CASH] } },
+      select: { sosource: true, code: true, name: true },
+    }),
+  ]);
+  const cashSeriesName = new Map(cashSeries.map((s) => [`${s.sosource}:${s.code}`, s.name]));
 
   const saleKind = new Map(saleSeries.map((s) => [s.code, classifyPurchase(s.name)]));
   const cashById = new Map(cashHeads.map((h) => [h.findoc, h]));
@@ -50,6 +66,7 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
 
   for (const h of heads) {
     if (h.trdr == null) continue;
+    if (!upTo(h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null)) continue;
     const kind = (h.sosource === PURCHASES ? purchaseSeries.get(h.series)?.kind : saleKind.get(h.series))
       ?? classifyByFincode(h.fincode);
     if (kind !== 'invoice' && kind !== 'credit') continue;
@@ -64,8 +81,11 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
   for (const l of trdLines) {
     const h = cashById.get(l.findoc);
     if (!h || l.trdr == null) continue;
+    if (!upTo(h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null)) continue;
     const a = get(l.trdr);
-    a.paid += l.lineVal;
+    // Η επιστροφή χρημάτων δεν εξοφλεί: μειώνει όσα έχει πληρώσει ο συναλλασσόμενος.
+    const refund = isRefundSeries(cashSeriesName.get(`${h.sosource}:${h.series}`));
+    a.paid += refund ? -l.lineVal : l.lineVal;
     const day = h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null;
     if (day && (a.lastPayment ?? '') < day) a.lastPayment = day;
   }
@@ -99,6 +119,8 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
 
   const customers = rowsOf(13);
   const suppliers = rowsOf(12);
+  const years = [...new Set(heads.map((h) => h.trnDate?.getFullYear()).filter((y): y is number => y != null))]
+    .sort((a, b) => b - a);
   const since = heads.reduce<string | null>((min, h) => {
     const day = h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null;
     return day && (min == null || day < min) ? day : min;
@@ -111,6 +133,9 @@ export async function balancesReport(today: Date = new Date()): Promise<Balances
     customerCredit: creditOf(13),
     supplierCredit: creditOf(12),
     since,
+    years,
+    year,
+    asAt: today.toISOString().slice(0, 10),
     asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,
   };
 }

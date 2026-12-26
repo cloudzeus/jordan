@@ -8,9 +8,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** Ταμειακά σε Excel: λογαριασμοί, μήνας προς μήνα, και οι τελευταίες κινήσεις. */
-export async function GET() {
+export async function GET(request: Request) {
   await requirePermission('metadata.read');
-  const report = await treasuryReport();
+  const asked = Number(new URL(request.url).searchParams.get('year'));
+  const report = await treasuryReport(Number.isInteger(asked) ? asked : null);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'DGEspa';
 
@@ -20,6 +21,7 @@ export async function GET() {
     [
       { header: 'Λογαριασμός', key: 'name', width: 40 },
       { header: 'Είδος', key: 'sort', width: 12 },
+      { header: 'Άνοιγμα', key: 'opening', width: 16, numFmt: MONEY },
       { header: 'Καταθέσεις', key: 'deposits', width: 16, numFmt: MONEY },
       { header: 'Αναλήψεις', key: 'withdrawals', width: 16, numFmt: MONEY },
       { header: 'Υπόλοιπο', key: 'balance', width: 16, numFmt: MONEY },
@@ -29,6 +31,7 @@ export async function GET() {
     report.accounts.map((a) => ({ ...a, sort: SORT_LABEL[a.sort], lastMove: a.lastMove ?? '' })),
     {
       name: 'Σύνολο',
+      opening: report.totals.opening,
       deposits: report.totals.deposits,
       withdrawals: report.totals.withdrawals,
       balance: report.totals.balance,
@@ -66,5 +69,5 @@ export async function GET() {
     })),
   );
 
-  return xlsxResponse(wb, 'tameiaka');
+  return xlsxResponse(wb, report.year ? `tameiaka-${report.year}` : 'tameiaka');
 }

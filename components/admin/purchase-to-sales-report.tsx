@@ -2,10 +2,10 @@
 
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import Link from 'next/link';
 import { FiShoppingCart, FiTrendingUp, FiArchive, FiUsers, FiBriefcase, FiFileText, FiCalendar, FiAlertTriangle } from 'react-icons/fi';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { ReportYearChip as YearChip } from '@/components/admin/report-tile';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -1241,20 +1241,6 @@ function RemainderTable({ row }: { row: PurchaseToSalesRow }) {
 }
 
 /** Φίλτρο έτους: σύνδεσμος, ώστε τα σύνολα να ξαναϋπολογίζονται στον server. */
-function YearChip({ active, href, children }: { active: boolean; href: string; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href} scroll={false} aria-current={active ? 'true' : undefined}
-      className={cn(
-        'inline-flex h-7 items-center rounded-md border px-2 text-(length:--fs-12) tabular-nums transition-colors',
-        active ? 'border-primary bg-(--cx-accent-soft) font-medium text-foreground' : 'border-border hover:bg-muted',
-      )}
-    >
-      {children}
-    </Link>
-  );
-}
-
 function Legend({ tone, children }: { tone: string; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1">

@@ -17,9 +17,11 @@ export type CashAccount = {
   name: string;
   /** Τράπεζα, ταμείο ή κάρτα — από το όνομα του λογαριασμού. */
   sort: 'bank' | 'cash' | 'card';
+  /** Το υπόλοιπο που υπήρχε πριν αρχίσει η επιλεγμένη χρήση (0 όταν βλέπουμε όλες). */
+  opening: number;
   deposits: number;
   withdrawals: number;
-  /** Καταθέσεις − αναλήψεις, από τις κινήσεις του καθρέφτη. */
+  /** Άνοιγμα + καταθέσεις − αναλήψεις: τι πρέπει να έχει ο λογαριασμός στο τέλος της περιόδου. */
   balance: number;
   moves: number;
   lastMove: string | null;
@@ -29,6 +31,7 @@ export type CashMonth = { month: string; deposits: number; withdrawals: number; 
 
 export type TreasuryTotals = {
   accounts: number;
+  opening: number;
   deposits: number;
   withdrawals: number;
   balance: number;
@@ -41,6 +44,10 @@ export type TreasuryReport = {
   /** Οι τελευταίες κινήσεις, νεότερη πρώτη. */
   recent: (CashMove & { account: string })[];
   totals: TreasuryTotals;
+  /** Τα έτη με κίνηση, νεότερο πρώτο, για το φίλτρο χρήσης. */
+  years: number[];
+  /** Η επιλεγμένη χρήση, ή null για όλες. */
+  year: number | null;
   /** Η πρώτη κίνηση που υπάρχει: ο καθρέφτης κατεβάζει όλες τις χρήσεις, από την αρχή. */
   since: string | null;
   asOf: string | null;
@@ -62,9 +69,18 @@ export const SORT_LABEL: Record<CashAccount['sort'], string> = {
   card: 'Κάρτα',
 };
 
+/**
+ * «Επιστροφή»: τα χρήματα πάνε ανάποδα από ό,τι λέει η πηγή του παραστατικού. Μια επιστροφή σε
+ * πελάτη καταχωρείται σαν είσπραξη (1413), αλλά τα λεφτά ΒΓΑΙΝΟΥΝ από τον λογαριασμό.
+ */
+export function isRefundSeries(seriesName: string | null | undefined): boolean {
+  return /επιστροφ/.test((seriesName ?? '').toLocaleLowerCase('el'));
+}
+
 export function treasuryTotals(accounts: CashAccount[]): TreasuryTotals {
   return {
     accounts: accounts.length,
+    opening: r2(accounts.reduce((t, a) => t + a.opening, 0)),
     deposits: r2(accounts.reduce((t, a) => t + a.deposits, 0)),
     withdrawals: r2(accounts.reduce((t, a) => t + a.withdrawals, 0)),
     balance: r2(accounts.reduce((t, a) => t + a.balance, 0)),

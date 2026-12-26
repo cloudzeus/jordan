@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { FiCreditCard, FiArrowDownCircle, FiArrowUpCircle, FiDollarSign } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
-import { ReportTile as Tile, TONE } from '@/components/admin/report-tile';
+import { ReportTile as Tile, ReportYearFilter, TONE } from '@/components/admin/report-tile';
 import { SORT_LABEL, type TreasuryReport as Report } from '@/lib/reports/treasury-core';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
@@ -20,7 +20,7 @@ const monthLabel = (m: string) => MONTH.format(new Date(`${m}-01T00:00:00`));
  * δείχνει αμέσως τους μήνες που βγήκαν περισσότερα απ’ όσα μπήκαν.
  */
 export function TreasuryReport({ report }: { report: Report }) {
-  const { totals, accounts, months, recent, since } = report;
+  const { totals, accounts, months, recent, since, years, year } = report;
   const greekDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('el-GR');
   const [account, setAccount] = React.useState<number | null>(null);
   const peak = Math.max(1, ...months.map((m) => Math.max(m.deposits, m.withdrawals)));
@@ -32,23 +32,31 @@ export function TreasuryReport({ report }: { report: Report }) {
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Tile icon={<FiDollarSign className="size-3" />} label="Πρέπει να έχω" value={eur0.format(totals.balance)}
-          hint={since ? `σε ${totals.accounts} λογαριασμούς, από ${greekDate(since)}` : `σε ${totals.accounts} λογαριασμούς`} tone={totals.balance >= 0 ? TONE.good : TONE.bad} />
+          hint={year ? `σε ${totals.accounts} λογαριασμούς, στις 31/12/${year}`
+            : since ? `σε ${totals.accounts} λογαριασμούς, από ${greekDate(since)}` : `σε ${totals.accounts} λογαριασμούς`} tone={totals.balance >= 0 ? TONE.good : TONE.bad} />
         <Tile icon={<FiArrowDownCircle className="size-3" />} label="Καταθέσεις" value={eur0.format(totals.deposits)}
           hint="εισπράξεις από πελάτες" tone={TONE.good} />
         <Tile icon={<FiArrowUpCircle className="size-3" />} label="Αναλήψεις" value={eur0.format(totals.withdrawals)}
           hint="πληρωμές σε προμηθευτές" tone={TONE.bad} />
-        <Tile icon={<FiCreditCard className="size-3" />} label="Τελευταίοι 12 μήνες" value={eur0.format(net12)}
+        <Tile icon={<FiCreditCard className="size-3" />} label={year ? `Διαφορά ${year}` : 'Τελευταίοι 12 μήνες'}
+          value={eur0.format(net12)}
           hint={net12 >= 0 ? 'μπήκαν περισσότερα απ’ όσα βγήκαν' : 'βγήκαν περισσότερα απ’ όσα μπήκαν'}
           tone={net12 >= 0 ? TONE.good : TONE.bad} />
       </div>
+
+      <ReportYearFilter years={years} year={year}
+        note={year ? `Υπόλοιπο όπως ήταν στις 31/12/${year}, με τις κινήσεις της χρονιάς` : undefined} />
 
       <section className="rounded-md border bg-card">
         <header className="border-b px-2.5 py-2">
           <h2 className="text-(length:--fs-13) font-semibold">Λογαριασμοί</h2>
           <p className="mt-0.5 text-(length:--fs-11) text-muted-foreground">
-            Καταθέσεις μείον αναλήψεις, <strong>όλες οι κινήσεις από την αρχή</strong>
-            {since ? ` (${greekDate(since)})` : ''} και από όλες τις χρήσεις. Σύγκρινέ το με το
-            extrait της τράπεζας: η διαφορά είναι κινήσεις που δεν έχουν καταχωρηθεί στο ERP.
+            {year
+              ? <>Άνοιγμα χρήσης συν τις κινήσεις του {year}: <strong>τι είχε ο λογαριασμός στις 31/12/{year}</strong>.</>
+              : <>Καταθέσεις μείον αναλήψεις, <strong>όλες οι κινήσεις από την αρχή</strong>
+                {since ? ` (${greekDate(since)})` : ''} και από όλες τις χρήσεις.</>}
+            {' '}Σύγκρινέ το με το extrait της τράπεζας: η διαφορά είναι κινήσεις που δεν έχουν
+            καταχωρηθεί στο ERP.
           </p>
         </header>
         <table className="w-full">
@@ -56,6 +64,7 @@ export function TreasuryReport({ report }: { report: Report }) {
             <tr>
               <th className={TH}>Λογαριασμός</th>
               <th className={TH}>Είδος</th>
+              {year ? <th className={cn(TH, 'text-right')}>Άνοιγμα</th> : null}
               <th className={cn(TH, 'text-right')}>Καταθέσεις</th>
               <th className={cn(TH, 'text-right')}>Αναλήψεις</th>
               <th className={cn(TH, 'text-right')}>Υπόλοιπο</th>
@@ -73,6 +82,7 @@ export function TreasuryReport({ report }: { report: Report }) {
                   </button>
                 </td>
                 <td className={cn(TD, 'text-(length:--fs-11) text-muted-foreground')}>{SORT_LABEL[a.sort]}</td>
+                {year ? <td className={cn(TD, NUM, 'text-muted-foreground')}>{eur.format(a.opening)}</td> : null}
                 <td className={cn(TD, NUM)} style={{ color: TONE.good }}>{eur.format(a.deposits)}</td>
                 <td className={cn(TD, NUM)} style={{ color: TONE.bad }}>{eur.format(a.withdrawals)}</td>
                 <td className={cn(TD, NUM, 'font-semibold')} style={a.balance < 0 ? { color: TONE.bad } : undefined}>
@@ -86,6 +96,7 @@ export function TreasuryReport({ report }: { report: Report }) {
           <tfoot className="border-t-2 bg-muted/30">
             <tr>
               <td className={cn(TD, 'font-semibold')} colSpan={2}>Σύνολο</td>
+              {year ? <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(totals.opening)}</td> : null}
               <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(totals.deposits)}</td>
               <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(totals.withdrawals)}</td>
               <td className={cn(TD, NUM, 'font-semibold')}>{eur.format(totals.balance)}</td>

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { FiTrendingUp, FiTrendingDown, FiClock, FiRefreshCw } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
-import { ReportTile as Tile, TONE } from '@/components/admin/report-tile';
+import { ReportTile as Tile, ReportYearFilter, TONE } from '@/components/admin/report-tile';
 import {
   BUCKET_LABEL, OVERDUE_DAYS, type BalanceRow, type BalanceTotals, type BalancesReport as Report,
 } from '@/lib/reports/balances-core';
@@ -113,6 +113,9 @@ export function BalancesReport({ report }: { report: Report }) {
           hint={`και ${eur0.format(report.supplierCredit)} δικές μας σε προμηθευτές`} tone={TONE.info} />
       </div>
 
+      <ReportYearFilter years={report.years} year={report.year}
+        note={report.year ? `Τα υπόλοιπα όπως ήταν στις 31/12/${report.year}` : undefined} />
+
       <section className="rounded-md border bg-card">
         <header className="border-b px-2.5 py-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -141,8 +144,9 @@ export function BalancesReport({ report }: { report: Report }) {
           </div>
           <p className="mt-1 text-(length:--fs-11) text-muted-foreground">
             Η παλαίωση δείχνει πόσο καιρό μένει απλήρωτο το κάθε ποσό: οι πληρωμές σβήνουν πρώτα τα
-            παλαιότερα παραστατικά. Τα υπόλοιπα είναι σωρευτικά, από όλες τις χρήσεις
-            {report.since ? ` (από ${new Date(`${report.since}T00:00:00`).toLocaleDateString('el-GR')})` : ''}.
+            παλαιότερα παραστατικά. {report.year
+              ? `Τα υπόλοιπα είναι όπως ήταν στις 31/12/${report.year}: μετράνε όσα παραστατικά και όσες πληρωμές είχαν γίνει ως τότε.`
+              : `Τα υπόλοιπα είναι σωρευτικά, από όλες τις χρήσεις${report.since ? ` (από ${new Date(`${report.since}T00:00:00`).toLocaleDateString('el-GR')})` : ''}.`}
           </p>
         </header>
         <Table rows={rows} totals={totals} owedBy={tab === 'customers' ? 'customer' : 'supplier'} />

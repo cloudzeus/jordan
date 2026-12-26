@@ -1,7 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
-import { accountSort, treasuryTotals, type CashAccount, type CashMonth, type CashMove, type TreasuryReport } from './treasury-core';
+import { accountSort, isRefundSeries, treasuryTotals, type CashAccount, type CashMonth, type CashMove, type TreasuryReport } from './treasury-core';
 
 /** Πληρωμές (βγαίνουν χρήματα) και εισπράξεις (μπαίνουν). */
 const PAYOUT = 1412;
@@ -17,7 +17,7 @@ const RECENT = 60;
  * είναι σωρευτικό από την πρώτη κίνηση. Παραμένει «τι λένε τα παραστατικά»: η σύγκριση με το
  * extrait της τράπεζας είναι ακριβώς ο λόγος που φτιάχτηκε η αναφορά.
  */
-export async function treasuryReport(): Promise<TreasuryReport> {
+export async function treasuryReport(year: number | null = null): Promise<TreasuryReport> {
   const [heads, accounts, series, trdLines, traders, mirror] = await Promise.all([
     prisma.softoneFindoc.findMany({
       where: { sosource: { in: [PAYOUT, CASH] }, isCancel: 0 },
@@ -41,7 +41,7 @@ export async function treasuryReport(): Promise<TreasuryReport> {
     if (name && !partyOf.has(l.findoc)) partyOf.set(l.findoc, name);
   }
 
-  type Acc = { deposits: number; withdrawals: number; moves: number; lastMove: string | null };
+  type Acc = { opening: number; deposits: number; withdrawals: number; moves: number; lastMove: string | null };
   const acc = new Map<number, Acc>();
   const byMonth = new Map<string, CashMonth>();
   const all: (CashMove & { account: string })[] = [];
@@ -51,10 +51,20 @@ export async function treasuryReport(): Promise<TreasuryReport> {
     const account = accountOf.get(h.trdr);
     // Κίνηση σε λογαριασμό που δεν είναι χρηματικός: δεν είναι ταμειακή, την αφήνουμε.
     if (!account) continue;
-    const inflow = h.sosource === CASH;
+    const name = seriesName.get(`${h.sosource}:${h.series}`) ?? null;
+    // Η επιστροφή αντιστρέφει τη φορά: είσπραξη-επιστροφή είναι λεφτά που φεύγουν.
+    const inflow = (h.sosource === CASH) !== isRefundSeries(name);
     const day = h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null;
+    const moveYear = day ? Number(day.slice(0, 4)) : null;
+    // Με επιλεγμένη χρήση: ό,τι έγινε πριν γίνεται άνοιγμα, ό,τι έγινε μετά δεν υπάρχει ακόμη.
+    if (year != null && moveYear != null && moveYear > year) continue;
+    const before = year != null && moveYear != null && moveYear < year;
     let a = acc.get(h.trdr);
-    if (!a) { a = { deposits: 0, withdrawals: 0, moves: 0, lastMove: null }; acc.set(h.trdr, a); }
+    if (!a) { a = { opening: 0, deposits: 0, withdrawals: 0, moves: 0, lastMove: null }; acc.set(h.trdr, a); }
+    if (before) {
+      a.opening += inflow ? h.total : -h.total;
+      continue;
+    }
     if (inflow) a.deposits += h.total; else a.withdrawals += h.total;
     a.moves += 1;
     if (day && (a.lastMove ?? '') < day) a.lastMove = day;
@@ -73,22 +83,22 @@ export async function treasuryReport(): Promise<TreasuryReport> {
       date: day,
       value: inflow ? h.total : -h.total,
       party: partyOf.get(h.findoc) ?? null,
-      seriesName: seriesName.get(`${h.sosource}:${h.series}`) ?? null,
+      seriesName: name,
       account: account.name,
     });
   }
 
   const rows: CashAccount[] = accounts
     .map((a) => {
-      const v = acc.get(a.trdr) ?? { deposits: 0, withdrawals: 0, moves: 0, lastMove: null };
+      const v = acc.get(a.trdr) ?? { opening: 0, deposits: 0, withdrawals: 0, moves: 0, lastMove: null };
       return {
         trdr: a.trdr, code: a.code, name: a.name, sort: accountSort(a.name),
-        deposits: r2(v.deposits), withdrawals: r2(v.withdrawals),
-        balance: r2(v.deposits - v.withdrawals),
+        opening: r2(v.opening), deposits: r2(v.deposits), withdrawals: r2(v.withdrawals),
+        balance: r2(v.opening + v.deposits - v.withdrawals),
         moves: v.moves, lastMove: v.lastMove,
       };
     })
-    .filter((a) => a.moves > 0)
+    .filter((a) => a.moves > 0 || Math.abs(a.opening) > 0.01)
     .sort((x, y) => y.balance - x.balance);
 
   const months = [...byMonth.values()]
@@ -100,9 +110,15 @@ export async function treasuryReport(): Promise<TreasuryReport> {
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.findoc - a.findoc)
     .slice(0, RECENT);
 
-  const since = all.reduce<string | null>((min, m) => (m.date && (min == null || m.date < min) ? m.date : min), null);
+  // Από όλες τις κινήσεις, όχι μόνο της επιλεγμένης χρήσης: λέει πότε αρχίζει το ιστορικό.
+  const since = heads.reduce<string | null>((min, h) => {
+    const day = h.trnDate ? h.trnDate.toISOString().slice(0, 10) : null;
+    return day && (min == null || day < min) ? day : min;
+  }, null);
+  const years = [...new Set(heads.map((h) => h.trnDate?.getFullYear()).filter((y): y is number => y != null))]
+    .sort((a, b) => b - a);
   return {
-    accounts: rows, months, recent, totals: treasuryTotals(rows), since,
+    accounts: rows, months, recent, totals: treasuryTotals(rows), years, year, since,
     asOf: mirror.syncedAt ? mirror.syncedAt.toISOString() : null,
   };
 }

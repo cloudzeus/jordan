@@ -26,9 +26,10 @@ const toRow = (r: BalanceRow) => ({
 });
 
 /** Υπόλοιπα σε Excel: ένα φύλλο για όσα μας χρωστάνε, ένα για όσα χρωστάμε. */
-export async function GET() {
+export async function GET(request: Request) {
   await requirePermission('metadata.read');
-  const report = await balancesReport();
+  const asked = Number(new URL(request.url).searchParams.get('year'));
+  const report = await balancesReport(Number.isInteger(asked) ? asked : null);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'DGEspa';
 
@@ -43,5 +44,5 @@ export async function GET() {
     ...Object.fromEntries(report.supplierTotals.buckets.map((b, i) => [`b${i}`, b])),
   });
 
-  return xlsxResponse(wb, 'ypoloipa');
+  return xlsxResponse(wb, report.year ? `ypoloipa-${report.year}` : 'ypoloipa');
 }
