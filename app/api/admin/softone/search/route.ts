@@ -218,11 +218,13 @@ export async function GET(req: Request) {
     });
   }
 
+
   if (type === 'products' || type === 'services') {
     // Ρητά μητρώα ανά κατηγορία, ώστε ο καλών να μη χρειάζεται το `service` flag.
     const rows = await prisma.softoneItem.findMany({
       where: {
         isService: type === 'services',
+        mtrl: { notIn: await retiredMtrls() },
         OR: [
           { name: { contains: q, mode: 'insensitive' } },
           { code: { contains: q } }, { code1: { contains: q } }, { code2: { contains: q } },
@@ -248,6 +250,7 @@ export async function GET(req: Request) {
   const onlyService = sp.get('service'); // '1' = only services, '0' = only products, null = both
   const rows = await prisma.softoneItem.findMany({
     where: {
+      mtrl: { notIn: await retiredMtrls() },
       AND: [
         onlyService === '1' ? { isService: true } : onlyService === '0' ? { isService: false } : {},
         { OR: [
@@ -265,4 +268,14 @@ export async function GET(req: Request) {
       sub: [r.isService ? 'υπηρεσία' : 'είδος', r.code2 && `εργ. ${r.code2}`, r.code1 && `EAN ${r.code1}`].filter(Boolean).join(' · '),
     })),
   });
+}
+
+/**
+ * Κωδικοί που ο χρήστης απέσυρε ως διπλοκαταχωρημένοι: δεν προτείνονται σε ΝΕΑ παραστατικά, ώστε να
+ * μην ξαναγραφτούν αγορές στον έναν και πωλήσεις στον άλλον. Τα παλιά παραστατικά δεν θίγονται και
+ * οι αναφορές τους μετρούν κανονικά.
+ */
+async function retiredMtrls(): Promise<number[]> {
+  const rows = await prisma.itemSameAs.findMany({ where: { retired: true }, select: { mtrl: true } });
+  return rows.map((r) => r.mtrl);
 }

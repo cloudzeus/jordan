@@ -1,7 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
 import { docMirror } from '@/lib/softone-mirror/read';
-import { buildFamilies } from './item-families-core';
+import { buildFamilies, pickPrimary, proposeFactor, type ItemFamily } from './item-families-core';
 import { classifyPurchase, creditReturnsGoods, purchaseSeriesMap, PURCHASE_KIND_LABEL, type PurchaseKind } from '@/lib/purchase-kinds';
 import {
   LINES_PER_ITEM, soldStateOf, totalsOf,
@@ -75,7 +75,7 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
       select: { mtrl: true, unitPrice: true, discount: true, contract: { select: { prjc: true, stage: true, updatedAt: true } } },
     }),
     // Ποιους κωδικούς έχει επιβεβαιώσει ο χρήστης ως το ίδιο προϊόν.
-    prisma.itemSameAs.findMany({ select: { mtrl: true, groupKey: true } }),
+    prisma.itemSameAs.findMany({ select: { mtrl: true, groupKey: true, retired: true, qtyFactor: true } }),
     // Απόθεμα όλων των αποθηκών. ΜΟΝΟ ΘΕΤΙΚΟ μετράει: αρνητικό υπόλοιπο σημαίνει ότι το SoftOne
     // έχει χρεώσει περισσότερα απ' όσα παρέλαβε, όχι ότι χρωστάμε κι άλλη τιμολόγηση.
     prisma.softoneStock.groupBy({ by: ['mtrl'], _sum: { qty: true } }),
@@ -190,42 +190,61 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
   }
 
   const rows: PurchaseToSalesRow[] = [];
-  for (const [mtrl, b] of buckets) {
-    // Μόνο ό,τι ΑΓΟΡΑΣΤΗΚΕ: η αναφορά ρωτά «τι απέγιναν οι αγορές μας». Είδη που πουλήθηκαν χωρίς
-    // αγορά στον καθρέφτη (π.χ. παλιότερη χρήση) δεν έχουν αγορά να παρακολουθήσουμε.
-    if (b.buy.qty <= 0 && b.buy.value <= 0) continue;
-    const item = itemOf.get(mtrl);
-    const purchasedQty = round2(b.buy.qty);
-    const purchasedValue = round2(b.buy.value);
-    const soldQty = round2(Math.max(0, b.sell.qty));
-    const soldValue = round2(b.sell.value);
-    const unitCost = purchasedQty > 0 ? purchasedValue / purchasedQty : null;
-    const costOfSold = unitCost != null ? round2(unitCost * Math.min(soldQty, purchasedQty)) : null;
-
-    // Ανά έργο: τι μένει να τιμολογηθεί και σε τι τιμή. Σειρά αξιοπιστίας τιμής, ίδια λογική με την
-    // αναφορά «Προς τιμολόγηση»: σύμβαση/προσφορά του έργου → τιμοκατάλογος → τελευταία πώληση.
-    // Ό,τι κάθεται ακόμη στην αποθήκη ΔΕΝ είναι εκκρεμότητα: δεν παραδόθηκε, άρα δεν τιμολογείται.
-    // Το απόθεμα είναι ένα σύνολο ανά είδος, χωρίς έργο, οπότε μοιράζεται ΑΝΑΛΟΓΙΚΑ στα υπόλοιπα.
-    const perProject = [...(byProject.get(mtrl) ?? [])]
+  /**
+   * Τι μένει να τιμολογηθεί ανά έργο, για ΕΝΑΝ ή ΠΕΡΙΣΣΟΤΕΡΟΥΣ κωδικούς μαζί.
+   *
+   * Με περισσότερους (επιβεβαιωμένη ομάδα «ίδιο προϊόν»), αγορές και τιμολογήσεις αθροίζονται πριν
+   * αφαιρεθούν: έτσι το τιμολόγιο που κόπηκε στον αδελφό κωδικό κλείνει την εκκρεμότητα, αντί να
+   * μένει ανοιχτή στον έναν και αρνητική στον άλλον.
+   *
+   * Ό,τι κάθεται ακόμη στην αποθήκη ΔΕΝ είναι εκκρεμότητα: δεν παραδόθηκε, άρα δεν τιμολογείται.
+   * Το απόθεμα είναι ένα σύνολο ανά είδος, χωρίς έργο, οπότε μοιράζεται ΑΝΑΛΟΓΙΚΑ στα υπόλοιπα.
+   * Σειρά αξιοπιστίας τιμής, ίδια με την αναφορά «Προς τιμολόγηση»: σύμβαση/προσφορά του έργου →
+   * τιμοκατάλογος → τελευταία πώληση.
+   */
+  function remaindersFor(mtrlsIn: number[], unitCost: number | null, factorOf?: Map<number, number>): ProjectRemainder[] {
+    const merged = new Map<number, { bought: number; invoiced: number }>();
+    for (const m of mtrlsIn) {
+      const k = factorOf?.get(m) ?? 1;
+      for (const [prjc, c] of byProject.get(m) ?? []) {
+        const cur = merged.get(prjc) ?? { bought: 0, invoiced: 0 };
+        cur.bought += c.bought * k;
+        cur.invoiced += c.invoiced * k;
+        merged.set(prjc, cur);
+      }
+    }
+    const perProject = [...merged]
       .map(([prjc, c]) => ({ prjc, c, gross: round2(c.bought - c.invoiced) }))
       .filter((r) => r.c.bought > EPS && r.gross > EPS);
     const grossTotal = perProject.reduce((t, r) => t + r.gross, 0);
-    const itemStock = grossTotal > EPS ? Math.min(stockOf.get(mtrl) ?? 0, grossTotal) : 0;
+    const stockSum = mtrlsIn.reduce((t, m) => t + (stockOf.get(m) ?? 0) * (factorOf?.get(m) ?? 1), 0);
+    const groupStock = grossTotal > EPS ? Math.min(stockSum, grossTotal) : 0;
 
-    const remainders: ProjectRemainder[] = [];
+    const out: ProjectRemainder[] = [];
     for (const { prjc, c, gross } of perProject) {
-      const inStock = round2(itemStock * (gross / grossTotal));
+      const inStock = round2(groupStock * (gross / grossTotal));
       const openQty = round2(gross - inStock);
       if (openQty <= EPS) continue;
-      const contract = contractPrice.get(`${prjc}:${mtrl}`);
-      const catalog = item?.price ?? 0;
-      const last = lastSalePrice.get(mtrl)?.price ?? 0;
+      // Από τους κωδικούς της ομάδας κρατάμε την πρώτη τιμή που βρίσκουμε, με τη σειρά αξιοπιστίας.
       let suggestedPrice: number | null = null;
       let priceSource: PriceSource = 'none';
-      if (contract && contract.price > 0) { suggestedPrice = round2(contract.price); priceSource = 'contract'; }
-      else if (catalog > 0) { suggestedPrice = round2(catalog); priceSource = 'catalog'; }
-      else if (last > 0) { suggestedPrice = round2(last); priceSource = 'lastSale'; }
-      remainders.push({
+      for (const m of mtrlsIn) {
+        const contract = contractPrice.get(`${prjc}:${m}`);
+        if (contract && contract.price > 0) { suggestedPrice = round2(contract.price); priceSource = 'contract'; break; }
+      }
+      if (suggestedPrice == null) {
+        for (const m of mtrlsIn) {
+          const catalog = itemOf.get(m)?.price ?? 0;
+          if (catalog > 0) { suggestedPrice = round2(catalog); priceSource = 'catalog'; break; }
+        }
+      }
+      if (suggestedPrice == null) {
+        for (const m of mtrlsIn) {
+          const last = lastSalePrice.get(m)?.price ?? 0;
+          if (last > 0) { suggestedPrice = round2(last); priceSource = 'lastSale'; break; }
+        }
+      }
+      out.push({
         prjc,
         label: projectName.get(prjc) ?? `#${prjc}`,
         boughtQty: round2(c.bought),
@@ -238,7 +257,22 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
         suggestedValue: suggestedPrice != null ? round2(openQty * suggestedPrice) : null,
       });
     }
-    remainders.sort((x, y) => (y.suggestedValue ?? 0) - (x.suggestedValue ?? 0) || y.openQty - x.openQty);
+    return out.sort((x, y) => (y.suggestedValue ?? 0) - (x.suggestedValue ?? 0) || y.openQty - x.openQty);
+  }
+
+  for (const [mtrl, b] of buckets) {
+    // Μόνο ό,τι ΑΓΟΡΑΣΤΗΚΕ: η αναφορά ρωτά «τι απέγιναν οι αγορές μας». Είδη που πουλήθηκαν χωρίς
+    // αγορά στον καθρέφτη (π.χ. παλιότερη χρήση) δεν έχουν αγορά να παρακολουθήσουμε.
+    if (b.buy.qty <= 0 && b.buy.value <= 0) continue;
+    const item = itemOf.get(mtrl);
+    const purchasedQty = round2(b.buy.qty);
+    const purchasedValue = round2(b.buy.value);
+    const soldQty = round2(Math.max(0, b.sell.qty));
+    const soldValue = round2(b.sell.value);
+    const unitCost = purchasedQty > 0 ? purchasedValue / purchasedQty : null;
+    const costOfSold = unitCost != null ? round2(unitCost * Math.min(soldQty, purchasedQty)) : null;
+
+    const remainders = remaindersFor([mtrl], unitCost);
 
     rows.push({
       mtrl,
@@ -287,6 +321,9 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
       mtrl,
       code: itemOf.get(mtrl)?.code ?? `#${mtrl}`,
       name: itemOf.get(mtrl)?.name ?? `Είδος #${mtrl}`,
+      unit: itemOf.get(mtrl)?.unit1 ? unitShortcut.get(itemOf.get(mtrl)!.unit1!) ?? null : null,
+      purchasedQty: round2(b.buy.qty),
+      soldQty: round2(Math.max(0, b.sell.qty)),
       purchasedValue: round2(b.buy.value),
       soldValue: round2(b.sell.value),
       openQty: openOf.get(mtrl)?.qty ?? 0,
@@ -294,6 +331,69 @@ export async function purchaseToSalesReport(opts: { year?: number | null } = {})
     })),
     new Map(sameAs.map((s) => [s.mtrl, s.groupKey])),
   );
+  const retiredOf = new Set(sameAs.filter((s) => s.retired).map((s) => s.mtrl));
+  const factorRows = new Map(sameAs.filter((s) => s.qtyFactor != null).map((s) => [s.mtrl, s.qtyFactor!]));
+  for (const f of new Set(families.values())) for (const m of f.members) m.retired = retiredOf.has(m.mtrl);
+  /*
+   * Επιβεβαιωμένη ομάδα ≥2 κωδικών: τη δείχνουμε ΚΑΙ σαν ένα προϊόν. Οι γραμμές μένουν χωριστές —
+   * έτσι φαίνεται το λάθος — αλλά το «μαζί» απαντά στο πρακτικό: πόσα μένουν να τιμολογηθούν.
+   */
+  const mergedDone = new Set<ItemFamily>();
+  for (const f of new Set(families.values())) {
+    const picked = f.members.filter((m) => m.confirmed).map((m) => m.mtrl);
+    if (picked.length < 2 || mergedDone.has(f)) continue;
+    mergedDone.add(f);
+    const confirmed = f.members.filter((m) => m.confirmed);
+    const primary = pickPrimary(confirmed) ?? confirmed[0];
+
+    /*
+     * Μονάδες: τα σύνολα εκφράζονται στη μονάδα του ΚΥΡΙΟΥ κωδικού. Ό,τι μετριέται αλλιώς
+     * μετατρέπεται με τον συντελεστή που επιβεβαίωσε ο χρήστης· όπου δεν υπάρχει, η ποσότητα ΔΕΝ
+     * μπαίνει στο άθροισμα (η αξία σε € μπαίνει πάντα) και ο κωδικός λέγεται στον χρήστη.
+     */
+    const factorOf = new Map<number, number>();
+    const notConverted: string[] = [];
+    for (const m of confirmed) {
+      if (m.mtrl === primary.mtrl) { factorOf.set(m.mtrl, 1); continue; }
+      const k = factorRows.get(m.mtrl);
+      if (k != null && k > 0) { factorOf.set(m.mtrl, k); continue; }
+      const same = (m.unit ?? '').toLowerCase() === (primary.unit ?? '').toLowerCase();
+      if (same) { factorOf.set(m.mtrl, 1); continue; }
+      m.proposedFactor = proposeFactor({ unit: m.unit, name: m.name }, { unit: primary.unit, name: primary.name });
+      notConverted.push(m.code);
+    }
+    for (const m of confirmed) m.factor = factorRows.get(m.mtrl) ?? null;
+
+    const sum = picked.reduce(
+      (t, m) => {
+        const b = buckets.get(m);
+        if (b) {
+          const k = factorOf.get(m) ?? 0; // 0 = δεν μετατράπηκε: μένει έξω από τις ποσότητες
+          t.pq += b.buy.qty * k; t.pv += b.buy.value;
+          t.sq += Math.max(0, b.sell.qty) * k; t.sv += b.sell.value;
+        }
+        return t;
+      },
+      { pq: 0, pv: 0, sq: 0, sv: 0 },
+    );
+    const cost = sum.pq > 0 ? sum.pv / sum.pq : null;
+    const rem = remaindersFor(picked.filter((m) => factorOf.has(m)), cost, factorOf);
+    f.merged = {
+      codes: confirmed.map((m) => m.code),
+      unit: primary.unit ?? null,
+      notConverted,
+      primaryCode: primary.code,
+      primaryMtrl: primary.mtrl,
+      purchasedQty: round2(sum.pq),
+      purchasedValue: round2(sum.pv),
+      soldQty: round2(sum.sq),
+      soldValue: round2(sum.sv),
+      openQty: round2(rem.reduce((t, r) => t + r.openQty, 0)),
+      openValue: round2(rem.reduce((t, r) => t + (r.suggestedValue ?? 0), 0)),
+      remainders: rem,
+    };
+  }
+
   for (const r of rows) {
     const f = families.get(r.mtrl);
     if (!f) continue;

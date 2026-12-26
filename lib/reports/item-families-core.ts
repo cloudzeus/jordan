@@ -8,6 +8,8 @@
 // ανοιχτή επειδή το τιμολόγιο κόπηκε στον άλλον κωδικό.
 
 /** Τόνοι, σημεία στίξης και κεφαλαία φεύγουν: «Ασβεστόχρωμα» = «ΑΣΒΕΣΤΟΧΡΩΜΑ». */
+import type { ProjectRemainder } from './purchase-to-sales-core';
+
 export const normalizeItemName = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^Α-ΩA-Z0-9]+/g, ' ').trim();
 
@@ -46,6 +48,10 @@ export type FamilyItem = {
   mtrl: number;
   code: string;
   name: string;
+  /** Σύντμηση μονάδας («τεμ.», «m²»): ποσότητες αθροίζονται μόνο όταν η μονάδα είναι ίδια. */
+  unit?: string | null;
+  purchasedQty?: number;
+  soldQty?: number;
   purchasedValue: number;
   soldValue: number;
   /** Τι μένει να τιμολογηθεί σε έργα για ΑΥΤΟΝ τον κωδικό — ώστε να φαίνεται ποιος κρατά υπόλοιπο. */
@@ -53,11 +59,31 @@ export type FamilyItem = {
   openValue?: number;
 };
 
+/**
+ * Ποιον κωδικό κρατάμε όταν ενώνουμε. **Πάντα του προμηθευτή**, ώστε να μην ξαναγίνει το λάθος: ο
+ * κωδικός του προμηθευτή έχει τη μορφή `XX.YYYY/ZZZZ` (π.χ. `AM.ZELLI/DAGR1010`), ενώ οι δικοί μας
+ * είναι σκέτοι αριθμοί. Αν η ομάδα δεν έχει κανέναν τέτοιο, κρατάμε αυτόν με τις περισσότερες
+ * αγορές — τις αγορές τις γράφει το τιμολόγιο του προμηθευτή, άρα εκεί είναι το σωστό όνομα.
+ */
+export const isSupplierCode = (code: string) => /^[A-Z]{2}\.[A-Z0-9]+\//i.test(code);
+
+export function pickPrimary<T extends { code: string; purchasedValue: number }>(members: T[]): T | undefined {
+  const supplier = members.filter((m) => isSupplierCode(m.code));
+  const pool = supplier.length ? supplier : members;
+  return [...pool].sort((a, b) => b.purchasedValue - a.purchasedValue || a.code.localeCompare(b.code))[0];
+}
+
 export type FamilyMember = FamilyItem & {
   /** `buy` = μόνο αγορές, `sell` = μόνο πωλήσεις, `both` = και τα δύο στον ίδιο κωδικό. */
   side: 'buy' | 'sell' | 'both';
   /** Ο χρήστης έχει επιβεβαιώσει ότι αυτό το μέλος είναι το ίδιο προϊόν με τα υπόλοιπα επιβεβαιωμένα. */
   confirmed?: boolean;
+  /** Αποσυρμένος: δεν προτείνεται πια σε νέα παραστατικά (τα παλιά μετρούν κανονικά). */
+  retired?: boolean;
+  /** Ποσότητα × factor = ποσότητα στη μονάδα του κύριου κωδικού· όπως την επιβεβαίωσε ο χρήστης. */
+  factor?: number | null;
+  /** Η πρόταση της εφαρμογής, όταν δεν υπάρχει επιβεβαιωμένος συντελεστής. */
+  proposedFactor?: { factor: number; why: string } | null;
 };
 
 export type ItemFamily = {
@@ -69,6 +95,29 @@ export type ItemFamily = {
   openValue: number;
   /** Πόσα μέλη έχει επιβεβαιώσει ο χρήστης ως το ίδιο προϊόν (0 = δεν έχει ελεγχθεί). */
   confirmedCount: number;
+  /**
+   * Τα επιβεβαιωμένα μέλη σαν ΕΝΑ προϊόν: αγορές, πωλήσεις και τι μένει να τιμολογηθεί αφού
+   * συμψηφιστούν οι κωδικοί μεταξύ τους. Μπαίνει από τον server όταν υπάρχουν ≥2 επιβεβαιωμένα.
+   */
+  merged?: MergedFamily;
+};
+
+export type MergedFamily = {
+  codes: string[];
+  /** Η μονάδα στην οποία εκφράζονται τα αθροίσματα: αυτή του κύριου κωδικού. */
+  unit: string | null;
+  /** Κωδικοί που δεν μετατράπηκαν (δεν υπάρχει συντελεστής): οι ποσότητές τους ΔΕΝ μπήκαν στα σύνολα. */
+  notConverted: string[];
+  /** Ο κωδικός που κρατάμε — του προμηθευτή. Οι υπόλοιποι αποσύρονται. */
+  primaryCode: string;
+  primaryMtrl: number;
+  purchasedQty: number;
+  purchasedValue: number;
+  soldQty: number;
+  soldValue: number;
+  openQty: number;
+  openValue: number;
+  remainders: ProjectRemainder[];
 };
 
 const EPS = 0.001;
@@ -151,3 +200,46 @@ export function buildFamilies(items: FamilyItem[], sameAs?: Map<number, string>)
   }
   return out;
 }
+
+/* ────────────────────────── Μονάδες: τετραγωνικά ↔ τεμάχια ────────────────────────── */
+
+const M2 = /^(μετ|m)[²2]/i;
+const PIECE = /^(τεμ|τμχ|pc)/i;
+
+/** Τετραγωνικά που πιάνει ΕΝΑ τεμάχιο, από τις διαστάσεις μέσα στο όνομα («10x10x1,2 cm», «40X40X3»). */
+export function m2PerPiece(name: string): number | null {
+  const m = name.match(/(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)/);
+  if (!m) return null;
+  const a = Number(m[1].replace(',', '.'));
+  const b = Number(m[2].replace(',', '.'));
+  // Οι διαστάσεις γράφονται σε εκατοστά· κάτω από 2 cm ή πάνω από 300 cm δεν είναι πλακάκι.
+  if (!(a >= 2 && a <= 300 && b >= 2 && b <= 300)) return null;
+  return (a * b) / 10_000;
+}
+
+/**
+ * Πόσο πολλαπλασιάζεται η ποσότητα του `from` για να γίνει ποσότητα στη μονάδα του `to`.
+ *
+ * Προτείνεται ΜΟΝΟ όπου υπάρχει πραγματικό έρεισμα: ίδια μονάδα (1), ή τετραγωνικά ↔ τεμάχια με τις
+ * διαστάσεις γραμμένες στο όνομα. Τρέχοντα μέτρα (σοβατεπί, bullnose) δεν μετατρέπονται — εκεί ο
+ * χρήστης βάζει τον συντελεστή με το χέρι ή αφήνει τις ποσότητες χώρια.
+ */
+export function proposeFactor(
+  from: { unit?: string | null; name: string },
+  to: { unit?: string | null; name: string },
+): { factor: number; why: string } | null {
+  const fu = (from.unit ?? '').trim();
+  const tu = (to.unit ?? '').trim();
+  if (!fu || !tu) return null;
+  if (fu.toLowerCase() === tu.toLowerCase()) return { factor: 1, why: 'ίδια μονάδα' };
+
+  const size = m2PerPiece(from.name) ?? m2PerPiece(to.name);
+  if (size == null || size <= 0) return null;
+  const per = Math.round((1 / size) * 100) / 100; // τεμάχια ανά τετραγωνικό
+
+  if (M2.test(fu) && PIECE.test(tu)) return { factor: per, why: `1 ${fu} = ${per} ${tu} (${fmtSize(size)})` };
+  if (PIECE.test(fu) && M2.test(tu)) return { factor: Math.round((size) * 1e6) / 1e6, why: `${per} ${fu} = 1 ${tu} (${fmtSize(size)})` };
+  return null;
+}
+
+const fmtSize = (m2: number) => `${Math.round(Math.sqrt(m2) * 100)}×${Math.round(Math.sqrt(m2) * 100)} cm`;

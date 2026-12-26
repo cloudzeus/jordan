@@ -269,6 +269,36 @@ describe('διπλοκαταχωρημένα είδη', () => {
     expect(bought.remainders[0].siblingInvoiced).toEqual([{ code: 'Π004', qty: 100 }]);
   });
 
+  it('όταν ο χρήστης επιβεβαιώσει την ομάδα, τα δύο γίνονται ένα: η εκκρεμότητα κλείνει', async () => {
+    db.softoneItem.findMany.mockResolvedValue([
+      { mtrl: 30, code: 'Π003', name: 'ZELLIGE NATURAL 10x10', unit1: '101', price: 5 },
+      { mtrl: 31, code: 'AM.ZELLI/NAT1010', name: 'Zellige natural 10x10', unit1: '101', price: 5 },
+    ]);
+    db.softoneFindoc.findMany.mockResolvedValue([
+      head(1, 1251, '8061', 1, 7),
+      head(2, 1351, '5061', 2, 7),
+    ]);
+    db.softoneMtrLine.findMany.mockResolvedValue([
+      { ...line(1, 30, 100, 500, 7), sodtype: 51, findocs: null },
+      { ...line(2, 31, 100, 900, 7), sodtype: 51, findocs: null },
+    ]);
+    db.itemSameAs.findMany.mockResolvedValue([
+      { mtrl: 30, groupKey: 'g1', retired: false },
+      { mtrl: 31, groupKey: 'g1', retired: false },
+    ]);
+
+    const { rows } = await purchaseToSalesReport();
+    const merged = rows.find((r) => r.code === 'Π003')!.family!.merged!;
+    expect(merged.codes.sort()).toEqual(['AM.ZELLI/NAT1010', 'Π003']);
+    // Πάντα ο κωδικός του προμηθευτή κρατιέται.
+    expect(merged.primaryCode).toBe('AM.ZELLI/NAT1010');
+    expect(merged.purchasedQty).toBe(100);
+    expect(merged.soldQty).toBe(100);
+    // Αγορά 100 − τιμολόγηση 100 στο ίδιο έργο: τίποτα δεν εκκρεμεί πια.
+    expect(merged.openQty).toBe(0);
+    expect(merged.remainders).toEqual([]);
+  });
+
   it('είδος χωρίς δίδυμο δεν παίρνει σήμανση', async () => {
     db.softoneFindoc.findMany.mockResolvedValue([head(1, 1251, '8061', 1)]);
     db.softoneMtrLine.findMany.mockResolvedValue([{ ...line(1, 10, 10, 100), sodtype: 51, findocs: null }]);

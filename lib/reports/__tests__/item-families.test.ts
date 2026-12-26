@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildFamilies, nameSimilarity, nameTokens, normalizeItemName } from '../item-families-core';
+import { buildFamilies, nameSimilarity, nameTokens, normalizeItemName, pickPrimary, isSupplierCode, m2PerPiece, proposeFactor } from '../item-families-core';
 
 const item = (mtrl: number, code: string, name: string, purchasedValue: number, soldValue: number) =>
   ({ mtrl, code, name, purchasedValue, soldValue });
@@ -81,5 +81,69 @@ describe('οικογένειες ειδών', () => {
 
   it('μοναχικό είδος δεν είναι οικογένεια', () => {
     expect(buildFamilies([item(40, 'X', 'Κάτι μοναδικό εντελώς', 10, 0)]).size).toBe(0);
+  });
+});
+
+describe('ποιον κωδικό κρατάμε', () => {
+  it('πάντα του προμηθευτή, όχι τον δικό μας αριθμητικό', () => {
+    const keep = pickPrimary([
+      { code: '0000385', purchasedValue: 15_314 },
+      { code: 'AM.ZELLI/DAGR1010', purchasedValue: 736.25 },
+      { code: '0000113', purchasedValue: 155 },
+    ]);
+    expect(keep?.code).toBe('AM.ZELLI/DAGR1010');
+  });
+
+  it('χωρίς κωδικό προμηθευτή, αυτόν με τις περισσότερες αγορές', () => {
+    const keep = pickPrimary([
+      { code: '0000113', purchasedValue: 155 },
+      { code: '0000385', purchasedValue: 15_314 },
+    ]);
+    expect(keep?.code).toBe('0000385');
+  });
+
+  it('ανάμεσα σε δύο κωδικούς προμηθευτή, αυτόν με τις περισσότερες αγορές', () => {
+    const keep = pickPrimary([
+      { code: 'AM.ZELLI/BLDG1010', purchasedValue: 174.36 },
+      { code: 'AM.ZELLI/DAGR1010', purchasedValue: 736.25 },
+      { code: '0000385', purchasedValue: 99_999 },
+    ]);
+    expect(keep?.code).toBe('AM.ZELLI/DAGR1010');
+  });
+
+  it('ο κωδικός προμηθευτή αναγνωρίζεται από τη μορφή του', () => {
+    expect(isSupplierCode('AM.ZELLI/DAGR1010')).toBe(true);
+    expect(isSupplierCode('DA.BETCI/FK000000')).toBe(true);
+    expect(isSupplierCode('0000385')).toBe(false);
+    expect(isSupplierCode('ΥΠΗΡΕΣΙΑ')).toBe(false);
+  });
+});
+
+describe('μετατροπή μονάδων', () => {
+  it('βρίσκει τα τετραγωνικά του ενός πλακακιού από το όνομα', () => {
+    expect(m2PerPiece('ΠΛΑΚΑΚΙΑ ZELLIGE DARK GREEN ΔΙΑΣΤΑΣΕΙΣ 10x10x1,2 cm')).toBeCloseTo(0.01);
+    expect(m2PerPiece('Mosaic Tile 40x40x3')).toBeCloseTo(0.16);
+    expect(m2PerPiece('ΥΠΗΡΕΣΙΕΣ')).toBeNull();
+    // Χιλιοστά ή τερατώδεις αριθμοί δεν είναι διαστάσεις πλακακιού.
+    expect(m2PerPiece('ΒΙΔΑ 1x1')).toBeNull();
+  });
+
+  it('προτείνει τεμάχια ανά τετραγωνικό', () => {
+    const p = proposeFactor({ unit: 'Μετ²', name: 'ZELLIGE 10X10X1.2 DARK GREEN' }, { unit: 'Τεμ.', name: 'ZELLIGE DARK GREEN' });
+    expect(p?.factor).toBe(100);
+    expect(p?.why).toContain('100');
+  });
+
+  it('και αντίστροφα', () => {
+    const p = proposeFactor({ unit: 'Τεμ.', name: 'ZELLIGE 10X10X1.2' }, { unit: 'Μετ²', name: 'ZELLIGE' });
+    expect(p?.factor).toBeCloseTo(0.01);
+  });
+
+  it('ίδια μονάδα: συντελεστής 1', () => {
+    expect(proposeFactor({ unit: 'Τεμ.', name: 'Α' }, { unit: 'Τεμ.', name: 'Β' })?.factor).toBe(1);
+  });
+
+  it('τρέχοντα μέτρα δεν μετατρέπονται μόνα τους', () => {
+    expect(proposeFactor({ unit: 'Μέτρα', name: 'BULLNOSE 10x10x1,2 cm' }, { unit: 'Τεμ.', name: 'ZELLIGE 10x10' })).toBeNull();
   });
 });

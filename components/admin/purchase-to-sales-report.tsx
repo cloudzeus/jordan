@@ -17,7 +17,7 @@ import {
   type ReportLine, type SoldFilter,
 } from '@/lib/reports/purchase-to-sales-core';
 import { PRICE_SOURCE_LABEL, PRICE_SOURCE_TONE } from '@/lib/reports/pending-invoicing-core';
-import { FAMILY_REASON_LABEL } from '@/lib/reports/item-families-core';
+import { FAMILY_REASON_LABEL, type ItemFamily } from '@/lib/reports/item-families-core';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
 const eur0 = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -308,7 +308,87 @@ export function PurchaseToSalesReport({ report, grouping = false }: { report: Re
           />
         </TabsContent>
       </Tabs>
+
+      <PendingTotals rows={rows} />
     </div>
+  );
+}
+
+/**
+ * Το σύνολο των ατιμολόγητων, στο τέλος της αναφοράς. Μια επιβεβαιωμένη ομάδα μετριέται ΜΙΑ φορά,
+ * με τα ενωμένα της νούμερα — αλλιώς ο ίδιος κωδικός θα μετρούσε δύο φορές.
+ */
+function PendingTotals({ rows }: { rows: PurchaseToSalesRow[] }) {
+  const lines = React.useMemo(() => {
+    const out: { key: string; label: string; name: string; projects: string[]; value: number; grouped: boolean }[] = [];
+    const seen = new Set<string>();
+    for (const r of rows) {
+      const m = r.family?.merged;
+      if (m) {
+        const key = m.codes.join('+');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (m.openValue <= 0) continue;
+        out.push({
+          key,
+          label: m.codes.join(' + '),
+          name: r.name,
+          projects: (m.remainders as ProjectRemainder[]).map((x) => x.label),
+          value: m.openValue,
+          grouped: true,
+        });
+        continue;
+      }
+      if (r.suggestedValue <= 0) continue;
+      out.push({ key: r.code, label: r.code, name: r.name, projects: r.remainders.map((x) => x.label), value: r.suggestedValue, grouped: false });
+    }
+    return out.sort((a, b) => b.value - a.value);
+  }, [rows]);
+
+  const total = lines.reduce((t, l) => t + l.value, 0);
+  if (lines.length === 0) return null;
+
+  return (
+    <section className="rounded-md border p-2 sm:p-3" style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D` }}>
+      <h2 className="text-(length:--fs-13) font-semibold">
+        Σύνολο ατιμολόγητων <span className="font-normal text-muted-foreground">({lines.length} προϊόντα)</span>
+      </h2>
+      <p className="mt-0.5 text-(length:--fs-11) text-muted-foreground">
+        Ό,τι παραδόθηκε σε έργο και δεν έχει τιμολογηθεί, αφού αφαιρεθεί η αποθήκη. Οι κωδικοί που επιβεβαίωσες ως το
+        ίδιο προϊόν μετριούνται μία φορά, ενωμένοι.
+      </p>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[24rem] border-separate border-spacing-0 text-(length:--fs-12)">
+          <thead>
+            <tr>
+              <th className={TH}>Κωδικός</th>
+              <th className={TH}>Προϊόν</th>
+              <th className={TH}>Έργα</th>
+              <th className={cn(TH, NUM)}>Προς τιμολόγηση</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.key}>
+                <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>
+                  {l.label}
+                  {l.grouped && <span className="ml-1 rounded-xs bg-muted px-1 text-(length:--fs-10) font-normal text-muted-foreground">ενωμένο</span>}
+                </td>
+                <td className={cn(TD, 'max-w-[18rem] truncate')} title={l.name}>{l.name}</td>
+                <td className={cn(TD, 'max-w-[18rem] truncate text-muted-foreground')} title={l.projects.join(', ')}>
+                  {l.projects.join(', ') || DASH}
+                </td>
+                <td className={cn(TD, NUM, 'font-medium')} style={{ color: TONE.warn }}>{eur.format(l.value)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td className={cn(TD, 'font-semibold')} colSpan={3}>Σύνολο</td>
+              <td className={cn(TD, NUM, 'font-semibold')} style={{ color: TONE.bad }}>{eur.format(total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -396,9 +476,25 @@ function FamilyWarning({ row, grouping }: { row: PurchaseToSalesRow; grouping: b
   const f = row.family!;
   const others = f.members.filter((m) => m.mtrl !== row.mtrl);
   const [busy, setBusy] = React.useState<number | null>(null);
+  const [retiring, setRetiring] = React.useState(false);
+
+  // Τοπική εικόνα της επιλογής: η αναφορά ξαναχτίζεται ολόκληρη στον server (~2 δευτ.), οπότε χωρίς
+  // αυτό το κουτάκι θα έμενε φαινομενικά νεκρό μέχρι να γυρίσει. Ξανασυγχρονίζεται με τον server.
+  const fromServer = React.useMemo(
+    () => new Set(f.members.filter((m) => m.confirmed || m.mtrl === row.mtrl).map((m) => m.mtrl)),
+    [f.members, row.mtrl],
+  );
+  const [picked, setPicked] = React.useState<Set<number>>(fromServer);
+  React.useEffect(() => setPicked(fromServer), [fromServer]);
 
   // Η επιλογή ζει ΜΟΝΟ στην εφαρμογή — το SoftOne δεν αλλάζει.
   async function toggle(mtrl: number, same: boolean) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (same) next.add(mtrl);
+      else next.delete(mtrl);
+      return next;
+    });
     setBusy(mtrl);
     try {
       const res = await fetch('/api/admin/reports/item-groups', {
@@ -407,10 +503,39 @@ function FamilyWarning({ row, grouping }: { row: PurchaseToSalesRow; grouping: b
         body: JSON.stringify({ anchor: row.mtrl, mtrl, same }),
       });
       if (res.ok) router.refresh();
+      else setPicked(fromServer);
+    } catch {
+      setPicked(fromServer);
     } finally {
       setBusy(null);
     }
   }
+
+  const merged = f.merged;
+  const mixedUnits = new Set(f.members.map((m) => (m.unit ?? '').toLowerCase())).size > 1;
+  // Προεπιλογή ο κωδικός του προμηθευτή — αλλά ο χρήστης μπορεί να διαλέξει άλλον.
+  const [keepMtrl, setKeepMtrl] = React.useState<number | null>(null);
+  React.useEffect(() => setKeepMtrl(null), [merged?.primaryMtrl]);
+  const keepId = keepMtrl ?? merged?.primaryMtrl ?? row.mtrl;
+  const keepers = f.members.filter((m) => merged?.codes.includes(m.code));
+  const keep = keepers.find((m) => m.mtrl === keepId)?.code ?? merged?.primaryCode ?? row.code;
+  const toRetire = merged ? merged.codes.filter((c) => c !== keep) : [];
+  const alreadyRetired = f.members.filter((m) => m.retired).length;
+
+  async function retire() {
+    setRetiring(true);
+    try {
+      const res = await fetch('/api/admin/reports/item-groups/retire', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ anchor: row.mtrl, keep: keepId }),
+      });
+      if (res.ok) router.refresh();
+    } finally {
+      setRetiring(false);
+    }
+  }
+
   return (
     <div className="rounded-md border p-2" style={{ borderColor: `${TONE.warn}55`, background: `${TONE.warn}0D` }}>
       <p className="flex items-start gap-1.5 text-(length:--fs-12)">
@@ -424,31 +549,34 @@ function FamilyWarning({ row, grouping }: { row: PurchaseToSalesRow; grouping: b
       {grouping && (
         <p className="mt-1.5 text-(length:--fs-11) text-muted-foreground">
           Τσέκαρε ποιοι κωδικοί είναι όντως <strong className="font-medium text-foreground">το ίδιο προϊόν</strong> με το{' '}
-          <span className="font-medium text-foreground">{row.code}</span>. Η επιλογή μένει στην εφαρμογή — το SoftOne δεν
-          αλλάζει — και θα χρησιμοποιηθεί για την αντιστοίχιση αγορών με πωλήσεις.
+          <span className="font-medium text-foreground">{row.code}</span> — όχι όλοι όσοι μοιάζουν. Η επιλογή μένει στην
+          εφαρμογή (το SoftOne δεν αλλάζει) και ενώνει ποσότητες και πωλήσεις για να φανεί τι μένει να τιμολογηθεί.
         </p>
       )}
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[26rem] border-separate border-spacing-0 text-(length:--fs-12)">
+        <table className="w-full min-w-[30rem] border-separate border-spacing-0 text-(length:--fs-12) [&_td]:align-middle">
           <thead>
             <tr>
-              {grouping && <th className={cn(TH, 'w-8')} title="Ίδιο προϊόν;"><span className="sr-only">Ίδιο προϊόν</span></th>}
+              {grouping && <th className={cn(TH, 'w-12')} title="Τσέκαρε τους κωδικούς που είναι το ίδιο προϊόν">Ίδιο;</th>}
               <th className={TH}>Κωδικός</th>
               <th className={TH}>Είδος</th>
               <th className={cn(TH, NUM)}>Αγορές</th>
               <th className={cn(TH, NUM)}>Πωλήσεις</th>
               <th className={cn(TH, NUM)}>Υπόλοιπο</th>
+              {mixedUnits && <th className={TH}>Μετατροπή</th>}
             </tr>
           </thead>
           <tbody>
             {f.members.map((m) => {
               const self = m.mtrl === row.mtrl;
+              const on = self || picked.has(m.mtrl);
               return (
                 <tr key={m.mtrl} className={self ? 'bg-muted/40' : undefined}>
                   {grouping && (
                     <td className={cn(TD, 'align-middle')}>
                       <Checkbox
-                        checked={self ? true : !!m.confirmed}
+                        className="size-4 border-foreground/40 bg-background"
+                        checked={on}
                         disabled={self || busy === m.mtrl}
                         onCheckedChange={(v) => toggle(m.mtrl, v === true)}
                         aria-label={`Το ${m.code} είναι το ίδιο προϊόν με το ${row.code}`}
@@ -456,17 +584,27 @@ function FamilyWarning({ row, grouping }: { row: PurchaseToSalesRow; grouping: b
                       />
                     </td>
                   )}
-                  <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>{m.code}</td>
-                  <td className={cn(TD, 'max-w-[18rem] truncate')} title={m.name}>{m.name}</td>
-                  <td className={cn(TD, NUM, m.side === 'sell' ? 'text-muted-foreground' : undefined)}>
-                    {m.purchasedValue > 0 ? eur.format(m.purchasedValue) : DASH}
+                  <td className={cn(TD, 'whitespace-nowrap font-medium tabular-nums')}>
+                    {m.code}
+                    {m.retired && (
+                      <span className="ml-1 rounded-xs bg-muted px-1 text-(length:--fs-10) font-normal text-muted-foreground">
+                        αποσύρθηκε
+                      </span>
+                    )}
                   </td>
-                  <td className={cn(TD, NUM, m.side === 'buy' ? 'text-muted-foreground' : undefined)}>
-                    {m.soldValue > 0 ? eur.format(m.soldValue) : DASH}
-                  </td>
-                  <td className={cn(TD, NUM, 'font-medium')} style={m.openValue ? { color: TONE.bad } : undefined}>
-                    {m.openValue ? eur.format(m.openValue) : DASH}
-                  </td>
+                  <td className={cn(TD, 'max-w-[16rem] truncate')} title={m.name}>{m.name}</td>
+                  <QtyVal qty={m.purchasedQty} value={m.purchasedValue} unit={m.unit} muted={m.side === 'sell'} />
+                  <QtyVal qty={m.soldQty} value={m.soldValue} unit={m.unit} muted={m.side === 'buy'} />
+                  <QtyVal qty={m.openQty} value={m.openValue} unit={m.unit} bad />
+                  {mixedUnits && (
+                    <td className={cn(TD, 'align-middle')}>
+                      {on && merged && m.mtrl !== merged.primaryMtrl && (m.unit ?? '') !== (merged.unit ?? '') ? (
+                        <FactorInput row={row} member={m} to={merged.unit} onSaved={() => router.refresh()} />
+                      ) : (
+                        <span className="text-muted-foreground">{DASH}</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -477,10 +615,185 @@ function FamilyWarning({ row, grouping }: { row: PurchaseToSalesRow; grouping: b
               <td className={cn(TD, NUM, 'font-semibold')} style={f.openValue ? { color: TONE.bad } : undefined}>
                 {f.openValue ? eur.format(f.openValue) : DASH}
               </td>
+              {mixedUnits && <td className={TD} />}
             </tr>
           </tbody>
         </table>
       </div>
+
+      {merged && <MergedFamilyBlock merged={merged} />}
+
+      {grouping && merged && toRetire.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border bg-background/60 p-2">
+          <label className="flex flex-wrap items-center gap-1.5 text-(length:--fs-11)">
+            <span>Κρατάμε τον κωδικό</span>
+            <select
+              value={keepId}
+              onChange={(e) => setKeepMtrl(Number(e.target.value))}
+              className="rounded-xs border bg-background px-1.5 py-0.5 text-(length:--fs-11) tabular-nums outline-hidden focus:ring-3 focus:ring-ring/30"
+            >
+              {keepers.map((m) => (
+                <option key={m.mtrl} value={m.mtrl}>
+                  {m.code}{m.mtrl === merged.primaryMtrl ? ' — του προμηθευτή' : ''}
+                </option>
+              ))}
+            </select>
+            {keepId !== merged.primaryMtrl && (
+              <span style={{ color: TONE.warn }}>προτείνεται ο {merged.primaryCode} (του προμηθευτή)</span>
+            )}
+            <span className="text-muted-foreground">· αποσύρονται <span className="tabular-nums">{toRetire.join(', ')}</span></span>
+          </label>
+          <button
+            type="button"
+            onClick={retire}
+            disabled={retiring || alreadyRetired === toRetire.length}
+            className="ml-auto rounded-xs border px-2 py-1 text-(length:--fs-11) font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {alreadyRetired === toRetire.length ? 'Αποσύρθηκαν' : retiring ? 'Γίνεται…' : 'Απόσυρε τους διπλούς'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Ποσότητα από πάνω, αξία από κάτω — οι ποσότητες είναι αυτό που συγκρίνει ο χρήστης. */
+function QtyVal({ qty, value, unit, muted, bad }: { qty?: number | null; value?: number | null; unit?: string | null; muted?: boolean; bad?: boolean }) {
+  const hasQty = qty != null && qty > 0;
+  const hasVal = value != null && value > 0;
+  if (!hasQty && !hasVal) return <td className={cn(TD, NUM, 'text-muted-foreground')}>{DASH}</td>;
+  return (
+    <td className={cn(TD, NUM, muted && 'text-muted-foreground')} style={bad && hasVal ? { color: TONE.bad } : undefined}>
+      {hasQty ? (
+        <span className="font-medium">
+          {qtyFmt.format(qty!)}
+          {unit ? <span className="ml-0.5 text-(length:--fs-10) font-normal text-muted-foreground">{unit}</span> : null}
+        </span>
+      ) : null}
+      {hasVal ? <span className={cn('block text-(length:--fs-10)', hasQty && 'text-muted-foreground')}>{eur.format(value!)}</span> : null}
+    </td>
+  );
+}
+
+/**
+ * Συντελεστής μονάδων: η εφαρμογή προτείνει (από τις διαστάσεις στο όνομα), ο χρήστης επιβεβαιώνει.
+ * Χωρίς επιβεβαίωση η ποσότητα δεν μπαίνει στο άθροισμα — καλύτερα να λείπει παρά να είναι λάθος.
+ */
+function FactorInput({ row, member, to, onSaved }: { row: PurchaseToSalesRow; member: ItemFamily['members'][number]; to: string | null; onSaved: () => void }) {
+  const p = member.proposedFactor;
+  const [val, setVal] = React.useState(String(member.factor ?? p?.factor ?? ''));
+  const [busy, setBusy] = React.useState(false);
+  const saved = member.factor != null;
+
+  async function save(next: number | null) {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/reports/item-groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ anchor: row.mtrl, mtrl: member.mtrl, factor: next }),
+      });
+      if (res.ok) onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const n = Number(val.replace(',', '.'));
+  const valid = Number.isFinite(n) && n > 0;
+  return (
+    <span className="flex items-center gap-1 whitespace-nowrap text-(length:--fs-11)">
+      <span className="text-muted-foreground">1 {member.unit} =</span>
+      <input
+        inputMode="decimal"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        className="w-16 rounded-xs border bg-background px-1 py-0.5 text-right tabular-nums outline-hidden focus:ring-3 focus:ring-ring/30"
+        aria-label={`Πόσα ${to} είναι ένα ${member.unit} του ${member.code}`}
+        title={p?.why ?? 'Συμπλήρωσε πόσα κάνει στη μονάδα του κύριου κωδικού'}
+      />
+      <span className="text-muted-foreground">{to}</span>
+      {saved ? (
+        <button type="button" onClick={() => save(null)} disabled={busy} className="text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-50">
+          καθάρισε
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => valid && save(n)}
+          disabled={busy || !valid}
+          className="rounded-xs border px-1.5 py-0.5 font-medium hover:bg-muted disabled:opacity-50"
+          title={p?.why ?? undefined}
+        >
+          {p && !member.factor ? 'Δέξου' : 'OK'}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Τα επιβεβαιωμένα σαν ΕΝΑ προϊόν: εδώ απαντιέται το «πόσα μένουν να τιμολογηθούν». */
+function MergedFamilyBlock({ merged }: { merged: NonNullable<ItemFamily['merged']> }) {
+  // Μονάδα μόνο όταν είναι ΙΔΙΑ παντού: αλλιώς το «Τεμ.» δίπλα σε άθροισμα από τεμάχια, μέτρα και
+  // τετραγωνικά θα ήταν ψέμα — ο χρήστης πρέπει να δει ότι οι μονάδες διαφέρουν.
+  const u = merged.unit;
+  const rem = merged.remainders as ProjectRemainder[];
+  return (
+    <div className="mt-2 rounded-md border bg-background/60 p-2" style={{ borderColor: `${TONE.good}55` }}>
+      <p className="text-(length:--fs-12) font-semibold">
+        Ενωμένα ως ένα προϊόν <span className="font-normal text-muted-foreground">({merged.codes.join(' + ')})</span>
+      </p>
+      {merged.notConverted.length > 0 && (
+        <p className="mt-0.5 text-(length:--fs-10)" style={{ color: TONE.warn }}>
+          Οι ποσότητες των <span className="tabular-nums">{merged.notConverted.join(', ')}</span> ΔΕΝ μετρήθηκαν: άλλη
+          μονάδα, χωρίς συντελεστή μετατροπής. Συμπλήρωσέ τον στη στήλη «Μετατροπή» παραπάνω. Οι αξίες σε € μετρήθηκαν.
+        </p>
+      )}
+      <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Αγοράστηκαν" qty={merged.purchasedQty} value={merged.purchasedValue} unit={u} />
+        <Stat label="Πουλήθηκαν" qty={merged.soldQty} value={merged.soldValue} unit={u} />
+        <Stat label="Μένουν" qty={Math.max(0, merged.purchasedQty - merged.soldQty)} unit={u} />
+        <Stat label="Προς τιμολόγηση" qty={merged.openQty} value={merged.openValue} unit={u} tone={merged.openQty > 0 ? TONE.bad : undefined} />
+      </div>
+      {rem.length > 0 && (
+        <table className="mt-2 w-full border-separate border-spacing-0 text-(length:--fs-11)">
+          <thead>
+            <tr>
+              <th className={TH}>Έργο</th>
+              <th className={cn(TH, NUM)}>Αγοράστηκαν</th>
+              <th className={cn(TH, NUM)}>Τιμολογήθηκαν</th>
+              <th className={cn(TH, NUM)}>Στην αποθήκη</th>
+              <th className={cn(TH, NUM)}>Υπόλοιπο</th>
+              <th className={cn(TH, NUM)}>Πρόταση αξίας</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rem.map((r) => (
+              <tr key={r.prjc}>
+                <td className={cn(TD, 'max-w-[16rem] truncate')} title={r.label}>{r.label}</td>
+                <td className={cn(TD, NUM)}>{qtyFmt.format(r.boughtQty)}</td>
+                <td className={cn(TD, NUM)}>{qtyFmt.format(r.invoicedQty)}</td>
+                <td className={cn(TD, NUM, 'text-muted-foreground')}>{r.inStock ? qtyFmt.format(r.inStock) : DASH}</td>
+                <td className={cn(TD, NUM, 'font-medium')} style={{ color: TONE.bad }}>{qtyFmt.format(r.openQty)}</td>
+                <td className={cn(TD, NUM, 'font-medium')}>{r.suggestedValue != null ? eur.format(r.suggestedValue) : DASH}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, qty, value, unit, tone }: { label: string; qty: number; value?: number; unit?: string | null; tone?: string }) {
+  return (
+    <div className="rounded-xs border bg-background px-2 py-1">
+      <p className="text-(length:--fs-10) text-muted-foreground">{label}</p>
+      <p className="font-semibold tabular-nums" style={tone ? { color: tone } : undefined}>
+        {qtyFmt.format(qty)}
+        {unit ? <span className="ml-0.5 text-(length:--fs-10) font-normal text-muted-foreground">{unit}</span> : null}
+      </p>
+      {value != null && <p className="text-(length:--fs-10) text-muted-foreground">{eur.format(value)}</p>}
     </div>
   );
 }
