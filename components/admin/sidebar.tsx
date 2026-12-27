@@ -107,6 +107,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/reports/overpayments', label: 'Πλήρωσαν παραπάνω', icon: FiAlertTriangle, permissions: ['metadata.read'] },
       { href: '/admin/reports/balances', label: 'Υπόλοιπα', icon: FiRefreshCw, permissions: ['metadata.read'] },
       { href: '/admin/reports/treasury', label: 'Ταμειακά', icon: FiDollarSign, permissions: ['metadata.read'] },
+      { href: '/admin/reports/expense-accounts', label: 'Έξοδα ανά λογαριασμό', icon: FiBookOpen, permissions: ['metadata.read'] },
     ],
   },
   {
