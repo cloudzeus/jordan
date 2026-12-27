@@ -27,7 +27,12 @@ export default async function WarehouseReportPage() {
           + (report.totals.negative ? ` · ${report.totals.negative} αρνητικά υπόλοιπα` : '')
           + (when ? ` · στοιχεία ${when}` : ' · ο καθρέφτης δεν έχει συγχρονιστεί ακόμη')
         }
-        actions={<ReportExportLink href="/api/admin/reports/warehouse/export" />}
+        actions={
+          <div className="flex items-center gap-1.5">
+            <ReportExportLink href="/api/admin/reports/warehouse/stocktake" label="Απογραφικό" />
+            <ReportExportLink href="/api/admin/reports/warehouse/export" />
+          </div>
+        }
         helpAnchor="warehouse-report"
       />
       <WarehouseReport report={report} />
