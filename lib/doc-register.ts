@@ -3,7 +3,10 @@ import { prisma } from '@/lib/db';
 import { sosourceLabel } from '@/lib/softone';
 import { softoneUsers } from '@/lib/softone-action';
 import { purchaseSeriesMap } from '@/lib/purchase-kinds';
-import { DOC_LIMIT, PURCHASES, groupOf, type DocRegister, type DocRegisterRow } from '@/lib/doc-register-core';
+import {
+  DOC_LIMIT, PURCHASES, groupOf, flowStepOf, suggestSource, isOrphan,
+  type DocRegister, type DocRegisterRow, type FlowDoc,
+} from '@/lib/doc-register-core';
 
 /**
  * Μητρώο καταχωρίσεων SoftOne — «τι μπήκε, από ποιον».
@@ -11,10 +14,14 @@ import { DOC_LIMIT, PURCHASES, groupOf, type DocRegister, type DocRegisterRow } 
  * Διαβάζει ΜΟΝΟ τον καθρέφτη (`SoftoneFindoc`): το SoftOne δεν ρωτιέται καθόλου, οπότε η σελίδα
  * ανοίγει αμέσως. Ο καταχωρητής είναι το `FINDOC.INSUSER` (ο χρήστης SoftOne) — το όνομά του έρχεται
  * από τον πίνακα USERS (`softoneUsers`, cache 5′). Οι ομάδες (tabs): lib/doc-register-core.
+ *
+ * Η ΠΗΓΗ κάθε παραστατικού είναι το `MTRLINES.FINDOCS` των γραμμών του. Όσα της ροής δεν έχουν πηγή
+ * παίρνουν ΠΡΟΤΑΣΗ (`suggestSource`) από τα υπόλοιπα παραστατικά του ίδιου συναλλασσομένου — οι
+ * υποψήφιοι βγαίνουν από όσα φόρτωσε η σελίδα (DOC_LIMIT), όχι από όλο το ιστορικό.
  */
 
 export async function docRegister(): Promise<DocRegister> {
-  const [docs, total, traders, projects, series, purchaseSeries, users] = await Promise.all([
+  const [docs, total, traders, projects, series, purchaseSeries, users, lines] = await Promise.all([
     prisma.softoneFindoc.findMany({
       orderBy: [{ insDate: 'desc' }, { findoc: 'desc' }],
       take: DOC_LIMIT,
@@ -29,13 +36,24 @@ export async function docRegister(): Promise<DocRegister> {
     prisma.softoneDocSeries.findMany({ select: { sosource: true, code: true, name: true, section: true } }),
     purchaseSeriesMap(),
     softoneUsers().catch(() => []),
+    prisma.softoneMtrLine.findMany({ select: { findoc: true, mtrl: true, findocs: true } }),
   ]);
+
+  // Γραμμές → πηγές και είδη ανά παραστατικό (ο καθρέφτης έχει λίγες χιλιάδες γραμμές: όλες μαζί).
+  const sourceOf = new Map<number, Set<number>>();
+  const itemsOf = new Map<number, Set<number>>();
+  for (const l of lines) {
+    if (l.findocs) sourceOf.set(l.findoc, (sourceOf.get(l.findoc) ?? new Set()).add(l.findocs));
+    if (l.mtrl) itemsOf.set(l.findoc, (itemsOf.get(l.findoc) ?? new Set()).add(l.mtrl));
+  }
 
   const trdrName = new Map(traders.map((t) => [t.trdr, t.name]));
   const prjcName = new Map(projects.map((p) => [p.prjc, p.name || p.code]));
   const seriesName = new Map(series.map((s) => [`${s.sosource}:${s.code}`, s.name]));
   const seriesSection = new Map(series.map((s) => [`${s.sosource}:${s.code}`, s.section ?? s.name]));
   const userName = new Map(users.map((u) => [u.id, u.name]));
+
+  const fincodeOf = new Map(docs.map((d) => [d.findoc, d.fincode]));
 
   const rows = docs.map((d): DocRegisterRow => {
     const key = `${d.sosource}:${d.series}`;
@@ -62,8 +80,34 @@ export async function docRegister(): Promise<DocRegister> {
       insUser: ins,
       updUser: upd,
       group: groupOf(d.sosource, section),
+      // Στις πωλήσεις η υποενότητα είναι ΑΡΙΘΜΟΣ (FPRMS): εκεί η ροή βγαίνει από το όνομα σειράς.
+      flowStep: flowStepOf(groupOf(d.sosource, section), purchase ? section : name),
+      sourceCode: [...(sourceOf.get(d.findoc) ?? [])].map((f) => fincodeOf.get(f) ?? `#${f}`).join(' · ') || null,
+      hint: null,
     };
   });
 
-  return { rows, truncated: total > rows.length, missingUser: rows.filter((r) => r.insUser == null).length };
+  // Οι υποψήφιες πηγές είναι τα ίδια τα παραστατικά της ροής, ομαδοποιημένα ανά συναλλασσόμενο.
+  const flow = new Map<number, FlowDoc[]>();
+  const asFlowDoc = (d: (typeof docs)[number], step: number): FlowDoc => ({
+    findoc: d.findoc, fincode: d.fincode, trdr: d.trdr, prjc: d.prjc, net: d.net,
+    date: d.trnDate ? d.trnDate.toISOString() : null, step, items: itemsOf.get(d.findoc) ?? new Set(),
+  });
+  docs.forEach((d, i) => {
+    const step = rows[i].flowStep;
+    if (step == null || d.isCancel !== 0 || d.trdr == null) return;
+    flow.set(d.trdr, [...(flow.get(d.trdr) ?? []), asFlowDoc(d, step)]);
+  });
+  docs.forEach((d, i) => {
+    const r = rows[i];
+    if (!isOrphan(r) || d.trdr == null) return;
+    r.hint = suggestSource(asFlowDoc(d, r.flowStep!), flow.get(d.trdr) ?? []);
+  });
+
+  return {
+    rows,
+    truncated: total > rows.length,
+    missingUser: rows.filter((r) => r.insUser == null).length,
+    noSource: rows.filter(isOrphan).length,
+  };
 }

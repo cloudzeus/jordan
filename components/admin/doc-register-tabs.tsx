@@ -2,12 +2,12 @@
 
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import { FiUser, FiAlertTriangle } from 'react-icons/fi';
+import { FiUser, FiAlertTriangle, FiGitMerge } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { DocumentDetailPanel } from '@/components/admin/document-expand';
-import { DOC_GROUPS, DOC_GROUP_LABEL, type DocGroup, type DocRegisterRow } from '@/lib/doc-register-core';
+import { DOC_GROUPS, DOC_GROUP_LABEL, isOrphan, type DocGroup, type DocRegisterRow } from '@/lib/doc-register-core';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
 const eur0 = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -21,10 +21,16 @@ const NOBODY = 'Χωρίς καταχωρητή';
  * Μητρώο καταχωρίσεων SoftOne: τι παραστατικό μπήκε, από ποιον χρήστη και πότε — σε tabs ανά
  * ενότητα (αγορές / πωλήσεις / έξοδα / όλα). Το «από ποιον» φαίνεται δύο φορές: πλακίδια σύνοψης
  * πάνω (πλήθος + αξία ανά χρήστη, με ένα κλικ φιλτράρουν) και στήλη στη λίστα.
+ *
+ * Η στήλη «Πηγή» δείχνει από ποιο παραστατικό μετασχηματίστηκε. Όσα της ροής γράφτηκαν από την αρχή
+ * δείχνουν «≈ <παραστατικό>»: ΠΡΟΤΑΣΗ, όχι σύνδεση — η SoftOne δεν ξανασυνδέει καταχωρημένα
+ * παραστατικά, οπότε η διόρθωση είναι να μπει το ΕΡΓΟ στην κεφαλή. Το πλακίδιο «Χωρίς πηγή»
+ * κρατά στη λίστα μόνο αυτά.
  */
 export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocRegisterRow[]; truncated: boolean; missingUser: number }) {
   const [tab, setTab] = React.useState<DocGroup>('purchases');
   const [user, setUser] = React.useState<string | null>(null);
+  const [orphansOnly, setOrphansOnly] = React.useState(false);
 
   const byTab = React.useMemo(() => {
     const m = new Map<DocGroup, DocRegisterRow[]>(DOC_GROUPS.map((g) => [g, [] as DocRegisterRow[]]));
@@ -51,10 +57,11 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
     return [...m].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.docs - a.docs);
   }, [current]);
 
-  const data = React.useMemo(
-    () => (user == null ? current : current.filter((r) => (r.insUser ?? NOBODY) === user)),
-    [current, user],
-  );
+  const orphans = React.useMemo(() => current.filter(isOrphan), [current]);
+  const data = React.useMemo(() => {
+    const base = orphansOnly ? orphans : current;
+    return user == null ? base : base.filter((r) => (r.insUser ?? NOBODY) === user);
+  }, [current, orphans, orphansOnly, user]);
   const shownTotal = data.reduce((s, r) => (r.isCancel ? s : s + r.total), 0);
 
   const columns = React.useMemo<ColumnDef<DocRegisterRow>[]>(() => [
@@ -90,6 +97,24 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
     {
       id: 'projectName', accessorFn: (r) => r.projectName ?? '', header: 'Έργο', size: 140,
       cell: ({ row }) => <span className="block truncate text-muted-foreground" title={row.original.projectName ?? ''}>{row.original.projectName ?? DASH}</span>,
+    },
+    {
+      id: 'source', accessorFn: (r) => r.sourceCode ?? r.hint?.fincode ?? '', header: 'Πηγή', size: 150,
+      cell: ({ row }) => {
+        const { sourceCode, hint, flowStep } = row.original;
+        if (sourceCode) return <span className="block truncate" title={`Μετασχηματισμός από ${sourceCode}`}>{sourceCode}</span>;
+        if (flowStep == null || flowStep < 2) return DASH;
+        if (!hint) return <span className="text-amber-700" title="Γράφτηκε από την αρχή — δεν βρέθηκε υποψήφια πηγή">άγνωστη</span>;
+        return (
+          <span
+            className="block truncate text-muted-foreground"
+            title={`Πρόταση (δεν είναι σύνδεση): ${hint.fincode} — ${hint.why}${hint.others ? ` · ${hint.others} ακόμη υποψήφιοι` : ''}`}
+          >
+            ≈ {hint.fincode}
+            {hint.others > 0 && <span className="text-muted-foreground/60"> +{hint.others}</span>}
+          </span>
+        );
+      },
     },
     {
       id: 'net', accessorFn: (r) => r.net, header: 'Καθαρή', size: 100,
@@ -128,7 +153,7 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
   ], []);
 
   return (
-    <Tabs value={tab} onValueChange={(v) => { setTab(v as DocGroup); setUser(null); }}>
+    <Tabs value={tab} onValueChange={(v) => { setTab(v as DocGroup); setUser(null); setOrphansOnly(false); }}>
       <TabsList>
         {DOC_GROUPS.map((g) => (
           <TabsTrigger key={g} value={g}>
@@ -146,6 +171,12 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
               label="Όλοι" docs={current.length} total={current.reduce((s, r) => (r.isCancel ? s : s + r.total), 0)}
               active={user == null} onClick={() => setUser(null)}
             />
+            {orphans.length > 0 && (
+              <SummaryChip
+                label="Χωρίς πηγή" docs={orphans.length} total={orphans.reduce((s, r) => s + r.total, 0)}
+                active={orphansOnly} onClick={() => setOrphansOnly(!orphansOnly)} icon={<FiGitMerge />}
+              />
+            )}
             {summary.map((s) => (
               <SummaryChip
                 key={s.name} label={s.name} docs={s.docs} total={s.total}
@@ -185,7 +216,7 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
   );
 }
 
-function SummaryChip({ label, docs, total, active, onClick }: { label: string; docs: number; total: number; active: boolean; onClick: () => void }) {
+function SummaryChip({ label, docs, total, active, onClick, icon }: { label: string; docs: number; total: number; active: boolean; onClick: () => void; icon?: React.ReactNode }) {
   return (
     <button
       type="button" onClick={onClick} aria-pressed={active}
@@ -195,7 +226,7 @@ function SummaryChip({ label, docs, total, active, onClick }: { label: string; d
         active ? 'border-primary bg-(--cx-accent-soft) text-foreground' : 'border-border hover:bg-muted',
       )}
     >
-      <FiUser className={cn('size-3', active ? 'text-primary' : 'text-muted-foreground')} aria-hidden />
+      <span className={cn('[&>svg]:size-3', active ? 'text-primary' : 'text-muted-foreground')} aria-hidden>{icon ?? <FiUser />}</span>
       <span className="max-w-[14rem] truncate font-medium">{label}</span>
       <span className="tabular-nums text-muted-foreground">{docs.toLocaleString('el-GR')}</span>
       <span className="tabular-nums font-semibold">{eur0.format(total)}</span>

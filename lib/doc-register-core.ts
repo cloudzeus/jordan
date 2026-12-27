@@ -47,6 +47,12 @@ export type DocRegisterRow = {
   /** Ποιος το άλλαξε τελευταίος, μόνο όταν είναι άλλος από τον καταχωρητή. */
   updUser: string | null;
   group: Exclude<DocGroup, 'all'> | 'other';
+  /** Θέση στη ροή (flowStepOf)· `null` = εκτός ροής, δεν ελέγχεται για πηγή. */
+  flowStep: number | null;
+  /** Το παραστατικό από το οποίο μετασχηματίστηκε (`MTRLINES.FINDOCS`). */
+  sourceCode: string | null;
+  /** Πρόταση πηγής, μόνο όταν λείπει το `sourceCode`. */
+  hint: SourceHint | null;
 };
 
 export type DocRegister = {
@@ -55,7 +61,14 @@ export type DocRegister = {
   truncated: boolean;
   /** Πόσα παραστατικά δεν έχουν καταχωρητή (ο καθρέφτης δεν τα έχει ξανακατεβάσει ακόμη). */
   missingUser: number;
+  /** Πόσα παραστατικά της ροής δεν ήρθαν από μετασχηματισμό. */
+  noSource: number;
 };
+
+/** Είναι παραστατικό της ροής που θα έπρεπε να έχει πηγή, και δεν έχει; */
+export function isOrphan(r: Pick<DocRegisterRow, 'flowStep' | 'sourceCode' | 'isCancel'>): boolean {
+  return !r.isCancel && r.flowStep != null && r.flowStep >= 2 && r.sourceCode == null;
+}
 
 /** Σε ποια ομάδα ανήκει το παραστατικό. */
 export function groupOf(sosource: number, section: string | null | undefined): Exclude<DocGroup, 'all'> | 'other' {
@@ -63,4 +76,89 @@ export function groupOf(sosource: number, section: string | null | undefined): E
   if (sosource === PURCHASES) return SERVICE_SECTION.test(section ?? '') ? 'expenses' : 'purchases';
   if (SALES.has(sosource)) return 'sales';
   return 'other';
+}
+
+// ── Ροή παραστατικών: προσφορά → παραγγελία → δελτίο → τιμολόγιο ──────────────────────────────
+//
+// Το SoftOne γράφει την πηγή ΜΟΝΟ τη στιγμή του μετασχηματισμού (`MTRLINES.FINDOCS`) και δεν
+// ξανασυνδέει δύο ήδη καταχωρημένα παραστατικά. Όταν λοιπόν ένα τιμολόγιο γράφτηκε από την αρχή, η
+// αλυσίδα έχει χαθεί οριστικά: εδώ ΠΡΟΤΕΙΝΟΥΜΕ πηγή για να μπει το έργο στην κεφαλή — δεν γράφουμε
+// τίποτα πίσω στο SoftOne.
+
+/**
+ * Θέση της σειράς στη ροή, από την ΥΠΟΕΝΟΤΗΤΑ της (`section`): 1 προσφορά · 2 παραγγελία ·
+ * 3 δελτίο/διακίνηση · 4 τιμολόγιο. `null` = εκτός ροής και δεν ελέγχεται για πηγή — τα εμβάσματα
+ * και οι λοιπές χρεοπιστώσεις (που δεν μετασχηματίζονται ΠΟΤΕ), και τα πιστωτικά, που στέκονται
+ * νόμιμα μόνα τους. Δεν ξαναχρησιμοποιούμε το `classifyPurchase`: εκεί ό,τι δεν αναγνωρίζεται
+ * πέφτει σε «διακίνηση», που εδώ θα σήμαινε «λείπει η πηγή του».
+ */
+export function flowStepOf(group: Exclude<DocGroup, 'all'> | 'other', section: string | null | undefined): number | null {
+  if (group === 'other') return null;
+  const s = (section ?? '').toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/πιστωτικ|επιστροφ|ακυρωτικ/.test(s)) return null;
+  if (/προσφορ/.test(s)) return 1;
+  if (/παραγγελ/.test(s)) return 2;
+  if (/δελτ|αποστολ|παραλαβ|διακινησ/.test(s)) return 3;
+  if (/τιμολ|αποδειξ/.test(s)) return 4;
+  return null;
+}
+
+/** Παραστατικό όπως μπαίνει στη σύγκριση ροής. `items`: κωδικοί ειδών (MTRL) των γραμμών του. */
+export type FlowDoc = {
+  findoc: number;
+  fincode: string;
+  trdr: number | null;
+  prjc: number | null;
+  net: number;
+  /** ISO ημερομηνία παραστατικού (TRNDATE). */
+  date: string | null;
+  step: number;
+  items: Set<number>;
+};
+
+/** Προτεινόμενη πηγή: ποιο παραστατικό μοιάζει να είναι η αρχή της αλυσίδας, και γιατί. */
+export type SourceHint = {
+  findoc: number;
+  fincode: string;
+  /** Οι ενδείξεις που ταίριαξαν, σε απλά ελληνικά. */
+  why: string;
+  /** Πόσοι ακόμη υποψήφιοι ισοβαθμούν — όσο μεγαλύτερο, τόσο λιγότερο σίγουρη η πρόταση. */
+  others: number;
+};
+
+/** Πάνω από 12 μήνες απόσταση δεν είναι η ίδια δουλειά. */
+const MAX_DAYS = 365;
+/** Κάτω από αυτό δεν δίνουμε πρόταση: μία μόνο αδύναμη ένδειξη (π.χ. κοινά είδη) δεν φτάνει. */
+const MIN_SCORE = 3;
+
+/**
+ * Υποψήφια πηγή για παραστατικό που δεν ήρθε από μετασχηματισμό. Υποψήφιοι: ο ΙΔΙΟΣ
+ * συναλλασσόμενος, προηγούμενο βήμα της ροής, ως 12 μήνες πριν. Βαθμολογία: ίδιο έργο 3, ίδιο
+ * καθαρό ποσό 3, κοινά είδη 2 (+1 αν τα καλύπτει όλα). Ισοβαθμία → το πιο κοντινό σε ημερομηνία.
+ */
+export function suggestSource(target: FlowDoc, candidates: FlowDoc[]): SourceHint | null {
+  if (target.step < 2 || target.trdr == null || !target.date) return null;
+  const t = Date.parse(target.date);
+  let best: { c: FlowDoc; score: number; why: string[]; gap: number } | null = null;
+  let others = 0;
+  for (const c of candidates) {
+    if (c.findoc === target.findoc || c.trdr !== target.trdr || c.step >= target.step || !c.date) continue;
+    const gap = t - Date.parse(c.date);
+    if (gap < 0 || gap > MAX_DAYS * 86_400_000) continue;
+    const why: string[] = [];
+    let score = 0;
+    if (target.prjc && c.prjc === target.prjc) { score += 3; why.push('ίδιο έργο'); }
+    if (target.net !== 0 && Math.abs(c.net - target.net) < 0.02) { score += 3; why.push('ίδιο ποσό'); }
+    const common = [...target.items].filter((m) => c.items.has(m)).length;
+    if (common > 0) {
+      score += common === target.items.size ? 3 : 2;
+      why.push(common === target.items.size ? 'όλα τα είδη' : 'κοινά είδη');
+    }
+    if (score < MIN_SCORE) continue;
+    if (!best || score > best.score || (score === best.score && gap < best.gap)) {
+      if (best && score === best.score) others += 1;
+      best = { c, score, why, gap };
+    } else if (score === best.score) others += 1;
+  }
+  return best ? { findoc: best.c.findoc, fincode: best.c.fincode, why: best.why.join(' · '), others } : null;
 }

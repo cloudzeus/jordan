@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function DocumentsPage() {
   await requirePermission('documents.read');
-  const [{ rows, truncated, missingUser }, mirror] = await Promise.all([docRegister(), docMirror()]);
+  const [{ rows, truncated, missingUser, noSource }, mirror] = await Promise.all([docRegister(), docMirror()]);
 
   const asOf = mirror.syncedAt
     ? mirror.syncedAt.toLocaleString('el-GR', { dateStyle: 'short', timeStyle: 'short' })
@@ -28,6 +28,7 @@ export default async function DocumentsPage() {
         description={
           `${rows.length.toLocaleString('el-GR')} καταχωρίσεις`
           + (truncated ? ' (οι πιο πρόσφατες)' : '')
+          + (noSource > 0 ? ` · ${noSource.toLocaleString('el-GR')} χωρίς πηγή μετασχηματισμού` : '')
           + (asOf ? ` · στοιχεία ${asOf}` : ' · ο καθρέφτης δεν έχει συγχρονιστεί ακόμη')
         }
         helpAnchor="doc-register"
