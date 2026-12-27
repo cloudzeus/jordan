@@ -100,6 +100,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Αναφορές',
     items: [
+      { href: '/admin/reports/projects', label: 'Καρτέλα έργου', icon: FiBriefcase, permissions: ['metadata.read'] },
       { href: '/admin/reports/purchases-to-sales', label: 'Αγορές → Πωλήσεις', icon: FiBarChart2, permissions: ['metadata.read'] },
       { href: '/admin/reports/pending-invoicing', label: 'Προς τιμολόγηση', icon: FiFileText, permissions: ['metadata.read'] },
       { href: '/admin/reports/warehouse', label: 'Αποθήκη', icon: FiArchive, permissions: ['metadata.read'] },
