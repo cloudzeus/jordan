@@ -1,4 +1,4 @@
-import { FiArchive } from 'react-icons/fi';
+import { FiArchive, FiClipboard } from 'react-icons/fi';
 import { requirePermission } from '@/lib/rbac';
 import { PageHeader } from '@/components/admin/page-header';
 import { ReportExportLink } from '@/components/admin/report-export-link';
@@ -29,7 +29,14 @@ export default async function WarehouseReportPage() {
         }
         actions={
           <div className="flex items-center gap-1.5">
-            <ReportExportLink href="/api/admin/reports/warehouse/stocktake" label="Απογραφικό" />
+            <a
+              href="/admin/reports/warehouse/stocktake"
+              className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-(length:--fs-12) font-medium hover:bg-muted"
+              title="Κατέβασμα απογραφικού για φυσική καταμέτρηση και καταχώρηση των μετρήσεων"
+            >
+              <FiClipboard className="size-3.5" aria-hidden />
+              Φυσική απογραφή
+            </a>
             <ReportExportLink href="/api/admin/reports/warehouse/export" />
           </div>
         }
