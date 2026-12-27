@@ -13,8 +13,10 @@ export const dynamic = 'force-dynamic';
  * γραμμής διαβάζει ζωντανά τις γραμμές της).
  */
 export default async function DocumentsPage() {
-  await requirePermission('documents.read');
-  const [{ rows, truncated, missingUser, noSource }, mirror] = await Promise.all([docRegister(), docMirror()]);
+  const u = await requirePermission('documents.read');
+  const [{ rows, truncated, missingUser, noSource, projects }, mirror] = await Promise.all([docRegister(), docMirror()]);
+  // Η ανάθεση γράφει στο SoftOne: μόνο όποιος διαχειρίζεται έργα. Χωρίς το δικαίωμα, κανένα combo.
+  const canAssign = u.role.key === 'SUPER_ADMIN' || u.permissionKeys.has('projects.manage');
 
   const asOf = mirror.syncedAt
     ? mirror.syncedAt.toLocaleString('el-GR', { dateStyle: 'short', timeStyle: 'short' })
@@ -33,7 +35,7 @@ export default async function DocumentsPage() {
         }
         helpAnchor="doc-register"
       />
-      <DocRegisterTabs rows={rows} truncated={truncated} missingUser={missingUser} />
+      <DocRegisterTabs rows={rows} truncated={truncated} missingUser={missingUser} projects={canAssign ? projects : []} />
     </div>
   );
 }

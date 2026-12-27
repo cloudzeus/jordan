@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupOf, flowStepOf, suggestSource, isOrphan, type FlowDoc } from '../doc-register-core';
+import { groupOf, flowStepOf, suggestSource, isOrphan, isProjectless, type FlowDoc } from '../doc-register-core';
 
 // Η μόνη λογική που δεν είναι «βάλε τη στήλη στην οθόνη»: σε ποια ομάδα μπαίνει το παραστατικό.
 // Τα έξοδα δεν έχουν δική τους ενότητα στο SoftOne της εγκατάστασης — βγαίνουν από τον τύπο σειράς.
@@ -50,6 +50,14 @@ describe('isOrphan', () => {
     expect(isOrphan({ flowStep: 1, sourceCode: null, isCancel: false })).toBe(false); // η προσφορά ΞΕΚΙΝΑ τη ροή
     expect(isOrphan({ flowStep: null, sourceCode: null, isCancel: false })).toBe(false);
     expect(isOrphan({ flowStep: 4, sourceCode: null, isCancel: true })).toBe(false);
+  });
+});
+
+describe('isProjectless', () => {
+  it('χωρίς έργο και μη ακυρωμένο — τα ακυρωμένα δεν ζητούν διόρθωση', () => {
+    expect(isProjectless({ projectName: null, isCancel: false })).toBe(true);
+    expect(isProjectless({ projectName: 'Ε-007', isCancel: false })).toBe(false);
+    expect(isProjectless({ projectName: null, isCancel: true })).toBe(false);
   });
 });
 

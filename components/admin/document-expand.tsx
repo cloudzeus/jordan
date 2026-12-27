@@ -2,9 +2,16 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { FiChevronRight, FiAlertTriangle, FiRefreshCw } from 'react-icons/fi';
+import { useRouter } from 'next/navigation';
+import { FiChevronRight, FiAlertTriangle, FiRefreshCw, FiCheck } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
+import { PROJECT_EDIT_SOSOURCES } from '@/lib/document-detail-core';
 import type { DocDetail } from '@/lib/document-detail';
+
+/** Έργο όπως το δίνει η σελίδα στο combo της ανάθεσης. */
+export type ProjectOption = { prjc: number; code: string; name: string };
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
 const qtyFmt = new Intl.NumberFormat('el-GR', { maximumFractionDigits: 3 });
@@ -16,8 +23,11 @@ const NUM = 'text-right tabular-nums whitespace-nowrap';
 // Μνήμη ανά παραστατικό για τη σελίδα: δεύτερο άνοιγμα χωρίς νέα κλήση στο SoftOne.
 const cache = new Map<number, DocDetail>();
 
-/** Κεφαλή + γραμμές ενός παραστατικού (ζωντανά από το SoftOne). */
-export function DocumentDetailPanel({ findoc }: { findoc: number }) {
+/**
+ * Κεφαλή + γραμμές ενός παραστατικού (ζωντανά από το SoftOne). Με `projects` δίνει και ανάθεση σε
+ * έργο — μόνο όπου η σελίδα το επιτρέπει (δικαίωμα `projects.manage`).
+ */
+export function DocumentDetailPanel({ findoc, projects }: { findoc: number; projects?: ProjectOption[] }) {
   const [doc, setDoc] = React.useState<DocDetail | null>(cache.get(findoc) ?? null);
   const [error, setError] = React.useState<string | null>(null);
   /** Η ανάγνωση· ο καλών έχει ήδη καθαρίσει το error. */
@@ -56,7 +66,9 @@ export function DocumentDetailPanel({ findoc }: { findoc: number }) {
     ['Σειρά', doc.seriesName ?? doc.series],
     ['Ημ/νία', fmtDate(doc.date)],
     ['Συναλλασσόμενος', doc.trader ? <>{doc.trader.name}{doc.trader.code && <span className="ml-1 font-mono text-(length:--fs-11) text-muted-foreground">{doc.trader.code}</span>}</> : '—'],
-    ['Έργο', doc.project ? <Link href={`/admin/projects/${doc.project.prjc}`} className="text-primary hover:underline">{doc.project.code} · {doc.project.name}</Link> : '—'],
+    ['Έργο', projects?.length && PROJECT_EDIT_SOSOURCES.includes(doc.sosource as (typeof PROJECT_EDIT_SOSOURCES)[number])
+      ? <ProjectAssign key="pa" doc={doc} projects={projects} onDone={(p) => { const next = { ...doc, project: p }; cache.set(findoc, next); setDoc(next); }} />
+      : doc.project ? <Link href={`/admin/projects/${doc.project.prjc}`} className="text-primary hover:underline">{doc.project.code} · {doc.project.name}</Link> : '—'],
   ];
   if (doc.mark) meta.push(['ΜΑΡΚ', <span key="m" className="font-mono">{doc.mark}</span>]);
   if (doc.sources.length) meta.push(['Από', doc.sources.map((s) => s.fincode).join(', ')]);
@@ -130,6 +142,53 @@ export function DocumentDetailPanel({ findoc }: { findoc: number }) {
         <p className="text-(length:--fs-11) text-muted-foreground">Οι γραμμές δεν αθροίζουν ακριβώς στο καθαρό του παραστατικού (υπάρχουν χρεώσεις χωρίς είδος ή στρογγυλοποιήσεις).</p>
       )}
       <p className="text-(length:--fs-11) text-muted-foreground">Καταχώριση {fmtDate(doc.createdAt)} · τελευταία αλλαγή {fmtDate(doc.updatedAt)} · από το SoftOne</p>
+    </div>
+  );
+}
+
+/**
+ * Ανάθεση παραστατικού σε έργο. ΓΡΑΦΕΙ ΣΤΟ SOFTONE (PUT …/project) — γι' αυτό η ενέργεια είναι
+ * ξεχωριστό κουμπί: η επιλογή στο combo δεν αλλάζει τίποτα μόνη της.
+ */
+function ProjectAssign({ doc, projects, onDone }: { doc: DocDetail; projects: ProjectOption[]; onDone: (p: DocDetail['project']) => void }) {
+  const router = useRouter();
+  const [value, setValue] = React.useState<string | null>(doc.project ? String(doc.project.prjc) : null);
+  const [saving, setSaving] = React.useState(false);
+  const [msg, setMsg] = React.useState<{ bad: boolean; text: string } | null>(null);
+  const items = React.useMemo(() => projects.map((p) => ({ value: String(p.prjc), label: `${p.code} · ${p.name}` })), [projects]);
+  const changed = value != null && Number(value) !== (doc.project?.prjc ?? 0);
+
+  const save = async () => {
+    if (!changed) return;
+    setSaving(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/admin/documents/${doc.findoc}/project`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prjc: Number(value) }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg({ bad: true, text: d.message ?? 'Η ανάθεση απέτυχε.' }); return; }
+      onDone(d.project);
+      setMsg({ bad: false, text: d.totalChanged ? 'Μπήκε — ΠΡΟΣΟΧΗ: το SoftOne άλλαξε το σύνολο, έλεγξέ το.' : 'Μπήκε στο SoftOne.' });
+      router.refresh();
+    } catch {
+      setMsg({ bad: true, text: 'Σφάλμα δικτύου.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <div className="w-60"><Combobox value={value} items={items} onSelect={setValue} placeholder="Χωρίς έργο — διάλεξε…" disabled={saving} /></div>
+      <Button type="button" size="sm" onClick={() => void save()} disabled={!changed || saving}>
+        {saving ? 'Αποθήκευση…' : 'Ανάθεση'}
+      </Button>
+      {msg && (
+        <span className={cn('inline-flex items-center gap-1 text-(length:--fs-11)', msg.bad ? 'text-destructive' : 'text-emerald-700')}>
+          {msg.bad ? <FiAlertTriangle className="size-3" aria-hidden /> : <FiCheck className="size-3" aria-hidden />}{msg.text}
+        </span>
+      )}
     </div>
   );
 }

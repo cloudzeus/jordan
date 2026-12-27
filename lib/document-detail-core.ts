@@ -91,3 +91,10 @@ export function lineTotals(lines: DocLine[]) {
     vat: round2(lines.reduce((s, l) => s + l.vatAmount, 0)),
   };
 }
+
+/**
+ * Ενότητες όπου μπορούμε να αλλάξουμε το ΕΡΓΟ της κεφαλής από την εφαρμογή: πωλήσεις (SALDOC) και
+ * αγορές (PURDOC). Επαληθεύτηκε ζωντανά ότι η κεφαλή τους επιστρέφει `PRJC` — βλ. lib/document-project.
+ */
+export const PROJECT_EDIT_SOSOURCES = [1351, 1251] as const;
+export type ProjectEditSosource = (typeof PROJECT_EDIT_SOSOURCES)[number];

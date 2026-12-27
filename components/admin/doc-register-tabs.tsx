@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import { FiUser, FiAlertTriangle, FiGitMerge } from 'react-icons/fi';
+import { FiUser, FiAlertTriangle, FiGitMerge, FiFolderMinus } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { DocumentDetailPanel } from '@/components/admin/document-expand';
-import { DOC_GROUPS, DOC_GROUP_LABEL, isOrphan, type DocGroup, type DocRegisterRow } from '@/lib/doc-register-core';
+import { DOC_GROUPS, DOC_GROUP_LABEL, isOrphan, isProjectless, type DocGroup, type DocRegisterRow } from '@/lib/doc-register-core';
+import type { ProjectOption } from '@/components/admin/document-expand';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
 const eur0 = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -27,10 +28,15 @@ const NOBODY = 'Χωρίς καταχωρητή';
  * παραστατικά, οπότε η διόρθωση είναι να μπει το ΕΡΓΟ στην κεφαλή. Το πλακίδιο «Χωρίς πηγή»
  * κρατά στη λίστα μόνο αυτά.
  */
-export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocRegisterRow[]; truncated: boolean; missingUser: number }) {
+export function DocRegisterTabs({ rows, truncated, missingUser, projects }: {
+  rows: DocRegisterRow[]; truncated: boolean; missingUser: number;
+  /** Κενό όταν ο χρήστης δεν έχει δικαίωμα ανάθεσης — τότε το expand δεν δείχνει combo. */
+  projects: ProjectOption[];
+}) {
   const [tab, setTab] = React.useState<DocGroup>('purchases');
   const [user, setUser] = React.useState<string | null>(null);
   const [orphansOnly, setOrphansOnly] = React.useState(false);
+  const [noProjectOnly, setNoProjectOnly] = React.useState(false);
 
   const byTab = React.useMemo(() => {
     const m = new Map<DocGroup, DocRegisterRow[]>(DOC_GROUPS.map((g) => [g, [] as DocRegisterRow[]]));
@@ -58,10 +64,13 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
   }, [current]);
 
   const orphans = React.useMemo(() => current.filter(isOrphan), [current]);
+  const projectless = React.useMemo(() => current.filter(isProjectless), [current]);
   const data = React.useMemo(() => {
-    const base = orphansOnly ? orphans : current;
+    let base = current;
+    if (orphansOnly) base = base.filter(isOrphan);
+    if (noProjectOnly) base = base.filter(isProjectless);
     return user == null ? base : base.filter((r) => (r.insUser ?? NOBODY) === user);
-  }, [current, orphans, orphansOnly, user]);
+  }, [current, orphansOnly, noProjectOnly, user]);
   const shownTotal = data.reduce((s, r) => (r.isCancel ? s : s + r.total), 0);
 
   const columns = React.useMemo<ColumnDef<DocRegisterRow>[]>(() => [
@@ -153,7 +162,7 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
   ], []);
 
   return (
-    <Tabs value={tab} onValueChange={(v) => { setTab(v as DocGroup); setUser(null); setOrphansOnly(false); }}>
+    <Tabs value={tab} onValueChange={(v) => { setTab(v as DocGroup); setUser(null); setOrphansOnly(false); setNoProjectOnly(false); }}>
       <TabsList>
         {DOC_GROUPS.map((g) => (
           <TabsTrigger key={g} value={g}>
@@ -175,6 +184,12 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
               <SummaryChip
                 label="Χωρίς πηγή" docs={orphans.length} total={orphans.reduce((s, r) => s + r.total, 0)}
                 active={orphansOnly} onClick={() => setOrphansOnly(!orphansOnly)} icon={<FiGitMerge />}
+              />
+            )}
+            {projectless.length > 0 && (
+              <SummaryChip
+                label="Χωρίς έργο" docs={projectless.length} total={projectless.reduce((s, r) => s + r.total, 0)}
+                active={noProjectOnly} onClick={() => setNoProjectOnly(!noProjectOnly)} icon={<FiFolderMinus />}
               />
             )}
             {summary.map((s) => (
@@ -199,7 +214,7 @@ export function DocRegisterTabs({ rows, truncated, missingUser }: { rows: DocReg
             filterAllColumns
             pageSize={50}
             persistKey={`doc-register-${tab}`}
-            expandable={(r) => <DocumentDetailPanel findoc={r.findoc} />}
+            expandable={(r) => <DocumentDetailPanel findoc={r.findoc} projects={projects} />}
             initialColumnVisibility={{ module: tab === 'all' }}
             responsiveHide={['projectName', 'vat', 'module']}
             growColumnId="trdrName"

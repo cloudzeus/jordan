@@ -109,5 +109,8 @@ export async function docRegister(): Promise<DocRegister> {
     truncated: total > rows.length,
     missingUser: rows.filter((r) => r.insUser == null).length,
     noSource: rows.filter(isOrphan).length,
+    projects: projects
+      .map((p) => ({ prjc: p.prjc, code: p.code, name: p.name || p.code }))
+      .sort((a, b) => a.code.localeCompare(b.code, 'el')),
   };
 }

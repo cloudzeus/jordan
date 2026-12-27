@@ -63,7 +63,14 @@ export type DocRegister = {
   missingUser: number;
   /** Πόσα παραστατικά της ροής δεν ήρθαν από μετασχηματισμό. */
   noSource: number;
+  /** Τα έργα, για το combo ανάθεσης στο expand. */
+  projects: { prjc: number; code: string; name: string }[];
 };
+
+/** Μη ακυρωμένο παραστατικό χωρίς έργο — αυτό είναι που κρατά τα ποσά έξω από την καρτέλα του έργου. */
+export function isProjectless(r: Pick<DocRegisterRow, 'projectName' | 'isCancel'>): boolean {
+  return !r.isCancel && r.projectName == null;
+}
 
 /** Είναι παραστατικό της ροής που θα έπρεπε να έχει πηγή, και δεν έχει; */
 export function isOrphan(r: Pick<DocRegisterRow, 'flowStep' | 'sourceCode' | 'isCancel'>): boolean {
