@@ -4,6 +4,7 @@ import { FiChevronDown, FiCheck, FiPlus } from 'react-icons/fi';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 export type ComboItem = { value: string; label: string };
 
@@ -29,7 +30,7 @@ export function Combobox({
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQuery(''); }}>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" disabled={disabled} className="w-full justify-between font-normal">
-          <span className={selected ? '' : 'text-muted-foreground'}>{selected ? selected.label : (placeholder ?? 'Επίλεξε…')}</span>
+          <span className={cn('truncate', selected ? '' : 'text-muted-foreground')}>{selected ? selected.label : (placeholder ?? 'Επίλεξε…')}</span>
           <FiChevronDown className="ml-2 size-4 opacity-50" />
         </Button>
       </PopoverTrigger>

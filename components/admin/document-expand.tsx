@@ -180,7 +180,9 @@ function ProjectAssign({ doc, projects, onDone }: { doc: DocDetail; projects: Pr
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <div className="w-60"><Combobox value={value} items={items} onSelect={setValue} placeholder="Χωρίς έργο — διάλεξε…" disabled={saving} /></div>
+      {/* Πλάτος για ολόκληρη την ονομασία έργου (η μεγαλύτερη: 78 χαρακτήρες) — η λίστα παίρνει το
+          πλάτος του κουμπιού, οπότε δεν χρειάζεται οριζόντιο κύλισμα. */}
+      <div className="w-[34rem] max-w-full"><Combobox value={value} items={items} onSelect={setValue} placeholder="Χωρίς έργο — διάλεξε…" disabled={saving} /></div>
       <Button type="button" size="sm" onClick={() => void save()} disabled={!changed || saving}>
         {saving ? 'Αποθήκευση…' : 'Ανάθεση'}
       </Button>

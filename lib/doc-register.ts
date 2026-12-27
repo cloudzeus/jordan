@@ -4,7 +4,7 @@ import { sosourceLabel } from '@/lib/softone';
 import { softoneUsers } from '@/lib/softone-action';
 import { purchaseSeriesMap } from '@/lib/purchase-kinds';
 import {
-  DOC_LIMIT, PURCHASES, groupOf, flowStepOf, suggestSource, isOrphan,
+  DOC_LIMIT, PURCHASES, groupOf, docKindOf, flowStepOf, suggestSource, isOrphan,
   type DocRegister, type DocRegisterRow, type FlowDoc,
 } from '@/lib/doc-register-core';
 
@@ -80,7 +80,8 @@ export async function docRegister(): Promise<DocRegister> {
       insUser: ins,
       updUser: upd,
       group: groupOf(d.sosource, section),
-      // Στις πωλήσεις η υποενότητα είναι ΑΡΙΘΜΟΣ (FPRMS): εκεί η ροή βγαίνει από το όνομα σειράς.
+      // Στις πωλήσεις η υποενότητα είναι ΑΡΙΘΜΟΣ (FPRMS): εκεί ο τύπος βγαίνει από το όνομα σειράς.
+      kind: docKindOf(groupOf(d.sosource, section), purchase ? section : name),
       flowStep: flowStepOf(groupOf(d.sosource, section), purchase ? section : name),
       sourceCode: [...(sourceOf.get(d.findoc) ?? [])].map((f) => fincodeOf.get(f) ?? `#${f}`).join(' · ') || null,
       hint: null,

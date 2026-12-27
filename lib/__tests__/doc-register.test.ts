@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupOf, flowStepOf, suggestSource, isOrphan, isProjectless, type FlowDoc } from '../doc-register-core';
+import { groupOf, docKindOf, flowStepOf, suggestSource, isOrphan, isProjectless, type FlowDoc } from '../doc-register-core';
 
 // Η μόνη λογική που δεν είναι «βάλε τη στήλη στην οθόνη»: σε ποια ομάδα μπαίνει το παραστατικό.
 // Τα έξοδα δεν έχουν δική τους ενότητα στο SoftOne της εγκατάστασης — βγαίνουν από τον τύπο σειράς.
@@ -40,6 +40,19 @@ describe('flowStepOf', () => {
     expect(flowStepOf('expenses', 'Χρέωση Έναρξης')).toBeNull();
     expect(flowStepOf('sales', 'Πιστωτικό Τιμολόγιο - Δελτίο Αποστολής')).toBeNull();
     expect(flowStepOf('sales', null)).toBeNull();
+  });
+});
+
+// Ο τύπος δίνει και το χρώμα του badge: τα πιστωτικά ΔΕΝ είναι τιμολόγια.
+describe('docKindOf', () => {
+  it('ξεχωρίζει πιστωτικά, προσφορές, παραγγελίες, δελτία και τιμολόγια', () => {
+    expect(docKindOf('sales', 'Πιστωτικό Τιμολόγιο - Δελτίο Αποστολής')).toBe('credit');
+    expect(docKindOf('purchases', 'Προσφορά')).toBe('quote');
+    expect(docKindOf('purchases', 'Παραγγελία')).toBe('order');
+    expect(docKindOf('sales', 'Συνοδευτικό Παραστατικό Διακίνησης')).toBe('delivery');
+    expect(docKindOf('sales', 'Απόδειξη Λιανικής Πώλησης')).toBe('invoice');
+    expect(docKindOf('expenses', 'Χρέωση Έναρξης')).toBe('other');
+    expect(docKindOf('other', 'Έμβασμα από πελάτη')).toBe('other');
   });
 });
 

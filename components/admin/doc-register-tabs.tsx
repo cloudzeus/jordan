@@ -5,9 +5,10 @@ import { type ColumnDef } from '@tanstack/react-table';
 import { FiUser, FiAlertTriangle, FiGitMerge, FiFolderMinus } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
 import { DataTable } from '@/components/ui/data-table';
+import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { DocumentDetailPanel } from '@/components/admin/document-expand';
-import { DOC_GROUPS, DOC_GROUP_LABEL, isOrphan, isProjectless, type DocGroup, type DocRegisterRow } from '@/lib/doc-register-core';
+import { DOC_GROUPS, DOC_GROUP_LABEL, DOC_KIND_LABEL, isOrphan, isProjectless, type DocGroup, type DocKind, type DocRegisterRow } from '@/lib/doc-register-core';
 import type { ProjectOption } from '@/components/admin/document-expand';
 
 const eur = new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' });
@@ -16,6 +17,16 @@ const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString('el-GR
 /** INSDATE: ώρα τοπική του SoftOne — δείχνεται όπως ήρθε, χωρίς μετατροπή ζώνης. */
 const fmtStamp = (v: string | null) => (v ? new Date(v).toLocaleString('el-GR', { timeZone: 'UTC', dateStyle: 'short', timeStyle: 'short' }) : '—');
 const DASH = <span className="text-muted-foreground/40">—</span>;
+/** Χρώμα ανά τύπο παραστατικού — ίδια σειρά με τη ροή: προσφορά → παραγγελία → δελτίο → τιμολόγιο,
+ *  και το πιστωτικό ξεχωριστό γιατί αφαιρεί αξία. Σταθερές κλάσεις: ο JIT δεν τις purge-άρει. */
+const KIND_CLASS: Record<DocKind, string> = {
+  quote: 'border-slate-300 bg-slate-100 text-slate-700',
+  order: 'border-amber-300 bg-amber-50 text-amber-800',
+  delivery: 'border-sky-300 bg-sky-50 text-sky-800',
+  invoice: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+  credit: 'border-rose-300 bg-rose-50 text-rose-800',
+  other: 'border-border bg-muted text-muted-foreground',
+};
 const NOBODY = 'Χωρίς καταχωρητή';
 
 /**
@@ -89,9 +100,12 @@ export function DocRegisterTabs({ rows, truncated, missingUser, projects }: {
     {
       id: 'seriesName', accessorFn: (r) => `${r.seriesName ?? ''} ${r.module}`, header: 'Τύπος', size: 175,
       cell: ({ row }) => (
-        <span className="block truncate" title={`${row.original.seriesName ?? '—'} · ${row.original.module} (σειρά ${row.original.series})`}>
-          {row.original.seriesName ?? row.original.module}
-        </span>
+        <Badge
+          variant="outline" className={cn('max-w-full', KIND_CLASS[row.original.kind])}
+          title={`${DOC_KIND_LABEL[row.original.kind]} · ${row.original.seriesName ?? '—'} · ${row.original.module} (σειρά ${row.original.series})`}
+        >
+          <span className="truncate">{row.original.seriesName ?? row.original.module}</span>
+        </Badge>
       ),
     },
     {

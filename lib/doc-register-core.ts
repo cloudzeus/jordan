@@ -47,6 +47,8 @@ export type DocRegisterRow = {
   /** Ποιος το άλλαξε τελευταίος, μόνο όταν είναι άλλος από τον καταχωρητή. */
   updUser: string | null;
   group: Exclude<DocGroup, 'all'> | 'other';
+  /** Ο τύπος της σειράς, για το χρωματιστό badge της στήλης «Τύπος». */
+  kind: DocKind;
   /** Θέση στη ροή (flowStepOf)· `null` = εκτός ροής, δεν ελέγχεται για πηγή. */
   flowStep: number | null;
   /** Το παραστατικό από το οποίο μετασχηματίστηκε (`MTRLINES.FINDOCS`). */
@@ -92,22 +94,39 @@ export function groupOf(sosource: number, section: string | null | undefined): E
 // αλυσίδα έχει χαθεί οριστικά: εδώ ΠΡΟΤΕΙΝΟΥΜΕ πηγή για να μπει το έργο στην κεφαλή — δεν γράφουμε
 // τίποτα πίσω στο SoftOne.
 
+/** Τι ΕΙΝΑΙ το παραστατικό, από την ονομασία/υποενότητα της σειράς του. */
+export type DocKind = 'quote' | 'order' | 'delivery' | 'invoice' | 'credit' | 'other';
+
+export const DOC_KIND_LABEL: Record<DocKind, string> = {
+  quote: 'Προσφορά',
+  order: 'Παραγγελία',
+  delivery: 'Δελτίο / διακίνηση',
+  invoice: 'Τιμολόγιο / απόδειξη',
+  credit: 'Πιστωτικό',
+  other: 'Άλλο',
+};
+
 /**
- * Θέση της σειράς στη ροή, από την ΥΠΟΕΝΟΤΗΤΑ της (`section`): 1 προσφορά · 2 παραγγελία ·
- * 3 δελτίο/διακίνηση · 4 τιμολόγιο. `null` = εκτός ροής και δεν ελέγχεται για πηγή — τα εμβάσματα
- * και οι λοιπές χρεοπιστώσεις (που δεν μετασχηματίζονται ΠΟΤΕ), και τα πιστωτικά, που στέκονται
- * νόμιμα μόνα τους. Δεν ξαναχρησιμοποιούμε το `classifyPurchase`: εκεί ό,τι δεν αναγνωρίζεται
- * πέφτει σε «διακίνηση», που εδώ θα σήμαινε «λείπει η πηγή του».
+ * Ο τύπος της σειράς. Δεν ξαναχρησιμοποιούμε το `classifyPurchase`: εκεί ό,τι δεν αναγνωρίζεται
+ * πέφτει σε «διακίνηση», που εδώ θα σήμαινε «παραστατικό της ροής που του λείπει η πηγή».
  */
-export function flowStepOf(group: Exclude<DocGroup, 'all'> | 'other', section: string | null | undefined): number | null {
-  if (group === 'other') return null;
+export function docKindOf(group: Exclude<DocGroup, 'all'> | 'other', section: string | null | undefined): DocKind {
+  if (group === 'other') return 'other';
   const s = (section ?? '').toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (/πιστωτικ|επιστροφ|ακυρωτικ/.test(s)) return null;
-  if (/προσφορ/.test(s)) return 1;
-  if (/παραγγελ/.test(s)) return 2;
-  if (/δελτ|αποστολ|παραλαβ|διακινησ/.test(s)) return 3;
-  if (/τιμολ|αποδειξ/.test(s)) return 4;
-  return null;
+  if (/πιστωτικ|επιστροφ|ακυρωτικ/.test(s)) return 'credit';
+  if (/προσφορ/.test(s)) return 'quote';
+  if (/παραγγελ/.test(s)) return 'order';
+  if (/δελτ|αποστολ|παραλαβ|διακινησ/.test(s)) return 'delivery';
+  if (/τιμολ|αποδειξ/.test(s)) return 'invoice';
+  return 'other';
+}
+
+/** Θέση στη ροή: 1 προσφορά · 2 παραγγελία · 3 δελτίο · 4 τιμολόγιο. `null` = εκτός ροής και δεν
+ *  ελέγχεται για πηγή — εμβάσματα, λοιπές χρεοπιστώσεις, και τα πιστωτικά που στέκονται νόμιμα μόνα. */
+const STEP: Partial<Record<DocKind, number>> = { quote: 1, order: 2, delivery: 3, invoice: 4 };
+
+export function flowStepOf(group: Exclude<DocGroup, 'all'> | 'other', section: string | null | undefined): number | null {
+  return STEP[docKindOf(group, section)] ?? null;
 }
 
 /** Παραστατικό όπως μπαίνει στη σύγκριση ροής. `items`: κωδικοί ειδών (MTRL) των γραμμών του. */
