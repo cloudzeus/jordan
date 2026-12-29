@@ -52,7 +52,110 @@ export function scopeExcluded(scope: string | null | undefined): string[] {
   ].filter((x): x is string => x !== null);
 }
 
-export type RecipeLineCalcInput = { qtyPerSqm: number; wastePct: number; unitPrice: number };
+const round = (n: number, d = 4) => {
+  const f = 10 ** d;
+  return Math.round(n * f) / f;
+};
+
+// ── Πώς γράφεται η ποσότητα ενός υλικού ────────────────────────────────────────────────────────
+// Ο πελάτης δεν γράφει πάντα «x ανά m²». Γράφει «9 kg/m²» (κόλλα), «2 σακιά ανά 40 m²» (σετ
+// τσιμεντοκονίας) ή «7,5 m² ανά λίτρο ανά χέρι» (εμποτισμός). Αποθηκεύουμε ΟΠΩΣ το γράφει και
+// παράγουμε από εκεί την ποσότητα ανά m². Οι τιμές ταιριάζουν με το prisma enum RecipeQtyBasis.
+export const QTY_BASES = ['PER_SQM', 'PER_SET', 'YIELD'] as const;
+export type QtyBasis = (typeof QTY_BASES)[number];
+
+export const QTY_BASIS_META: Record<QtyBasis, { label: string; hint: string; suffix: string }> = {
+  PER_SQM: { label: 'Ανά m²', hint: 'Όσο υλικό πέφτει σε ένα τετραγωνικό — π.χ. κόλλα 9 kg/m²', suffix: 'ανά m²' },
+  PER_SET: { label: 'Σετ που καλύπτει', hint: 'Κλειστή συνταγή συστήματος — π.χ. 2 σακιά ανά 40 m²', suffix: 'ανά σετ' },
+  YIELD: { label: 'Απόδοση (m²/μονάδα)', hint: 'Πόσα m² βγάζει μία μονάδα σε ένα χέρι — π.χ. 7,5 m² ανά λίτρο', suffix: 'm² ανά μονάδα' },
+};
+
+export const isQtyBasis = (v: unknown): v is QtyBasis => typeof v === 'string' && (QTY_BASES as readonly string[]).includes(v);
+
+/** Η ποσότητα όπως τη γράφει ο πελάτης: αριθμός + βάση (+ m² του σετ, + χέρια). */
+export type LineQtySpec = { qty: number; basis: QtyBasis; setSqm?: number | null; coats?: number | null };
+
+/** Χέρια: κάτω από 1 δεν έχει νόημα — ένα χέρι είναι το ελάχιστο. */
+export const coatsOf = (c: number | null | undefined) => (Number.isFinite(c) && (c as number) >= 1 ? Math.floor(c as number) : 1);
+
+/**
+ * Ποσότητα ανά m², από αυτό που έγραψε ο πελάτης. Αυτή η μία συνάρτηση είναι ο λόγος που δεν
+ * χρειάζεται να κάνει ο χρήστης διαιρέσεις στο κεφάλι του.
+ *  • PER_SQM: η ποσότητα επί τα χέρια (2 χέρια αστάρι = διπλή ποσότητα).
+ *  • PER_SET: το σετ είναι κλειστό — τα χέρια είναι ήδη μέσα στη συνταγή του συστήματος.
+ *  • YIELD:   απόδοση m² ανά μονάδα· όσο μεγαλύτερη η απόδοση, τόσο λιγότερο υλικό ανά χέρι.
+ */
+export function perSqmOf(l: LineQtySpec): number {
+  const qty = Number.isFinite(l.qty) && l.qty > 0 ? l.qty : 0;
+  if (!qty) return 0;
+  if (l.basis === 'PER_SET') {
+    const set = Number.isFinite(l.setSqm) && (l.setSqm as number) > 0 ? (l.setSqm as number) : 0;
+    return set ? round(qty / set, 6) : 0;
+  }
+  if (l.basis === 'YIELD') return round(coatsOf(l.coats) / qty, 6);
+  return round(qty * coatsOf(l.coats), 6);
+}
+
+// ── Φύρα κατά επιφάνεια ────────────────────────────────────────────────────────────────────────
+// Όσο μικρότερος ο χώρος, τόσο μεγαλύτερο το ποσοστό που πάει στα κομμένα: σε ένα μπάνιο 6 m²
+// κάθε κοπή μετράει, σε μια αυλή 200 m² χάνεται στο σύνολο. Η προσαύξηση είναι ΠΑΝΩ στη φύρα της
+// συνταγής και αφορά ΜΟΝΟ το κύριο υλικό (τα βοηθητικά δεν κόβονται — εκεί η απώλεια είναι η
+// συσκευασία που δεν σπάει, και τη μετράει το `packsFor`).
+// Η φύρα που δίνει ο προμηθευτής (συνήθως 10%) υποθέτει δωμάτιο κανονικού μεγέθους. Κάτω από
+// ~40 m² η περίμετρος —όπου γίνονται οι κοπές— είναι μεγάλο ποσοστό της επιφάνειας, και σε ένα
+// μπάνιο 4 m² τα μισά πλακάκια κόβονται. Πάνω από 40 m² δεν προστίθεται τίποτα.
+export const AREA_WASTE_BRACKETS: { upToSqm: number; addPct: number; label: string }[] = [
+  { upToSqm: 5, addPct: 10, label: 'έως 5 m²' },
+  { upToSqm: 15, addPct: 6, label: '5–15 m²' },
+  { upToSqm: 40, addPct: 3, label: '15–40 m²' },
+  { upToSqm: Infinity, addPct: 0, label: 'πάνω από 40 m²' },
+];
+
+/** Πόσο ανεβαίνει η φύρα επειδή η επιφάνεια είναι μικρή. Χωρίς επιφάνεια: καμία προσαύξηση. */
+export function areaWasteAddPct(sqm: number): number {
+  if (!(Number.isFinite(sqm) && sqm > 0)) return 0;
+  return AREA_WASTE_BRACKETS.find((b) => sqm <= b.upToSqm)!.addPct;
+}
+
+/** Η φύρα που ισχύει πραγματικά για αυτή την επιφάνεια: της συνταγής + η προσαύξηση μικρού χώρου. */
+export const effectiveWastePct = (basePct: number, sqm: number) =>
+  round((Number.isFinite(basePct) ? basePct : 0) + areaWasteAddPct(sqm), 2);
+
+// ── Συσκευασίες: τα σακιά δεν σπάνε ────────────────────────────────────────────────────────────
+export type PackPlan = { packs: number; ordered: number; leftover: number };
+
+/** Πόσες ακέραιες συσκευασίες χρειάζονται, τι ποσότητα βγαίνει τελικά και τι περισσεύει. */
+export function packsFor(qty: number, packSize: number | null | undefined): PackPlan | null {
+  if (!(Number.isFinite(packSize) && (packSize as number) > 0)) return null;
+  const size = packSize as number;
+  const need = Number.isFinite(qty) && qty > 0 ? qty : 0;
+  const packs = Math.ceil(round(need / size, 6));
+  const ordered = round(packs * size, 3);
+  return { packs, ordered, leftover: round(ordered - need, 3) };
+}
+
+/** Τι αγοράζεις τελικά: ακέραιες συσκευασίες όταν υπάρχουν, αλλιώς η καθαρή ανάγκη. */
+export const orderQty = (row: { qty: number; pack: PackPlan | null }) => (row.pack ? row.pack.ordered : row.qty);
+
+/**
+ * Η μικρότερη επιφάνεια που έχει νόημα να παραγγελθεί: το μεγαλύτερο αδιαίρετο βήμα της συνταγής
+ * — ένα κιβώτιο πέτρας (m²/κιβώτιο) ή ένα κλειστό σετ συστήματος (m²/σετ). Κάτω από αυτό ο
+ * πελάτης πληρώνει υλικό που δεν θα μπει.
+ */
+export function minOrderSqm(r: { sqmPerPack?: number | null; lines: { basis?: QtyBasis; setSqm?: number | null }[] }): number {
+  const steps = [
+    Number.isFinite(r.sqmPerPack) && (r.sqmPerPack as number) > 0 ? (r.sqmPerPack as number) : 0,
+    ...r.lines.map((l) => (l.basis === 'PER_SET' && Number.isFinite(l.setSqm) && (l.setSqm as number) > 0 ? (l.setSqm as number) : 0)),
+  ];
+  return round(Math.max(0, ...steps), 3);
+}
+
+export type RecipeLineCalcInput = {
+  qtyPerSqm: number; wastePct: number; unitPrice: number;
+  /** Περιεχόμενο μίας συσκευασίας στη μονάδα του είδους (σακί 25 kg, δοχείο 5 L) — για ακέραιες παραγγελίες. */
+  packSize?: number | null;
+  packLabel?: string | null;
+};
 export type RecipeCalcInput = {
   materialPrice: number;
   wastePct: number;
@@ -68,11 +171,6 @@ export type RecipeCost = {
   labor: number;
   /** Σύνολο ανά m². */
   total: number;
-};
-
-const round = (n: number, d = 4) => {
-  const f = 10 ** d;
-  return Math.round(n * f) / f;
 };
 
 /** Πολλαπλασιαστής φύρας: 10 → 1,10. */
@@ -91,6 +189,18 @@ export function recipeCost(r: RecipeCalcInput): RecipeCost {
   return { material, accessories, labor, total: round(material + accessories + labor) };
 }
 
+/**
+ * Κόστος ανά m² όταν ξέρουμε την επιφάνεια: ίδιο με το `recipeCost`, αλλά το κύριο υλικό φέρει και
+ * την προσαύξηση φύρας του μικρού χώρου. Χωρίς επιφάνεια πέφτει πίσω στο `recipeCost`.
+ */
+export function recipeCostForArea(r: RecipeCalcInput, sqm: number): RecipeCost {
+  const base = recipeCost(r);
+  const add = areaWasteAddPct(sqm);
+  if (!add) return base;
+  const material = round(r.materialPrice * wasteFactor(effectiveWastePct(r.wastePct, sqm)));
+  return { ...base, material, total: round(material + base.accessories + base.labor) };
+}
+
 /** Κόστος/m² μόνο των μερών που περιλαμβάνει το σενάριο. */
 export const includedCost = (c: RecipeCost, inc: ScopeInclude) =>
   round((inc.material ? c.material : 0) + (inc.accessories ? c.accessories : 0) + (inc.labor ? c.labor : 0));
@@ -103,23 +213,38 @@ export function sumRecipeCosts(parts: RecipeCost[]): RecipeCost {
   }), { material: 0, accessories: 0, labor: 0, total: 0 });
 }
 
-export type RecipeQuantity = { key: string; name: string; unit: string | null; qty: number; cost: number };
+export type RecipeQuantity = {
+  key: string; name: string; unit: string | null;
+  /** Καθαρή ανάγκη (με φύρα), πριν τη στρογγυλοποίηση σε ακέραιες συσκευασίες. */
+  qty: number;
+  cost: number;
+  /** Τι παραγγέλνεις πραγματικά, όταν το υλικό έρχεται σε κλειστή συσκευασία. */
+  pack: PackPlan | null;
+  packLabel: string | null;
+};
 
 /**
  * Ποσότητες και κόστος για συγκεκριμένα τετραγωνικά: πόσο κύριο υλικό (m², με φύρα), πόσα από
  * κάθε βοηθητικό και πόσο εργατικό. Για προσφορές και παραγγελίες υλικών.
  */
 export function recipeForArea(
-  r: Omit<RecipeCalcInput, 'lines'> & { mtrlName?: string | null; lines: (RecipeLineCalcInput & { name: string; unit: string | null })[] },
+  r: Omit<RecipeCalcInput, 'lines'> & { mtrlName?: string | null; sqmPerPack?: number | null; packLabel?: string | null; lines: (RecipeLineCalcInput & { name: string; unit: string | null })[] },
   sqm: number,
 ): { rows: RecipeQuantity[]; labor: number; total: number } {
   const area = Number.isFinite(sqm) && sqm > 0 ? sqm : 0;
   const rows: RecipeQuantity[] = [];
-  const mainQty = round(area * wasteFactor(r.wastePct), 3);
-  rows.push({ key: 'main', name: r.mtrlName || 'Κύριο υλικό', unit: 'm²', qty: mainQty, cost: round(mainQty * r.materialPrice, 2) });
+  // Το κύριο υλικό κόβεται: όσο μικρότερη η επιφάνεια, τόσο μεγαλύτερο το ποσοστό στα κομμένα.
+  const mainQty = round(area * wasteFactor(effectiveWastePct(r.wastePct, area)), 3);
+  rows.push({
+    key: 'main', name: r.mtrlName || 'Κύριο υλικό', unit: 'm²', qty: mainQty, cost: round(mainQty * r.materialPrice, 2),
+    pack: packsFor(mainQty, r.sqmPerPack), packLabel: r.packLabel ?? null,
+  });
   r.lines.forEach((l, i) => {
     const qty = round(area * l.qtyPerSqm * wasteFactor(l.wastePct), 3);
-    rows.push({ key: `l${i}`, name: l.name, unit: l.unit, qty, cost: round(qty * l.unitPrice, 2) });
+    rows.push({
+      key: `l${i}`, name: l.name, unit: l.unit, qty, cost: round(qty * l.unitPrice, 2),
+      pack: packsFor(qty, l.packSize), packLabel: l.packLabel ?? null,
+    });
   });
   const labor = round(area * r.laborCostPerSqm, 2);
   return { rows, labor, total: round(rows.reduce((s, x) => s + x.cost, 0) + labor, 2) };
@@ -171,7 +296,7 @@ export function recipeToOfferLines(r: RecipeForOffer, sqm: number, opts: { marku
   const inc = scopeInclude(opts.scope);
 
   if (opts.mode === 'bundled') {
-    const perSqm = includedCost(recipeCost(r), inc);
+    const perSqm = includedCost(recipeCostForArea(r, sqm), inc);
     if (perSqm <= 0) return [];
     // Η σημείωση τυπώνεται στο έγγραφο του πελάτη: τι περιλαμβάνει η τιμή/m² (χωρίς εσωτερικά ονόματα συνταγών).
     const parts = [
@@ -193,8 +318,13 @@ export function recipeToOfferLines(r: RecipeForOffer, sqm: number, opts: { marku
       unit: 'm²', qty: calc.rows[0].qty, unitPrice: price(r.materialPrice), notes: null,
     });
   }
+  // Τα βοηθητικά υλικά έρχονται σε κλειστές συσκευασίες — ο πελάτης παίρνει (και πληρώνει) ακέραια σακιά.
   if (inc.accessories) r.lines.forEach((l, i) => {
-    out.push({ kind: 'MATERIAL', mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit, qty: calc.rows[i + 1].qty, unitPrice: price(l.unitPrice), notes: null });
+    const row = calc.rows[i + 1];
+    out.push({
+      kind: 'MATERIAL', mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit, qty: orderQty(row), unitPrice: price(l.unitPrice),
+      notes: row.pack && row.pack.leftover > 0 ? `${row.pack.packs} × ${row.packLabel || 'συσκευασία'} — καθαρή ανάγκη ${row.qty}` : null,
+    });
   });
   if (inc.labor && r.laborCostPerSqm > 0) {
     out.push({

@@ -3,22 +3,29 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { FiAlertTriangle, FiArrowLeft, FiArrowRight, FiCheck, FiCheckCircle, FiCopy, FiInfo, FiZap, FiLoader, FiPlus, FiSave, FiTrash2 } from 'react-icons/fi';
+import { FiAlertTriangle, FiArrowLeft, FiArrowRight, FiCheck, FiCheckCircle, FiChevronDown, FiChevronUp, FiCopy, FiInfo, FiZap, FiLoader, FiPackage, FiPlus, FiSave, FiTrash2 } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RegistrySearch, type RegistryPick } from '@/components/admin/registry-search';
 import {
-  RECIPE_KINDS, RECIPE_KIND_META, RECIPE_LINE_ROLES, ROLE_LABEL, lineCostPerSqm, parseDecimal, recipeCost, recipeForArea, sumRecipeCosts, toInput,
-  type RecipeCost, type RecipeKind, type RecipeLineRole,
+  AREA_WASTE_BRACKETS, QTY_BASES, QTY_BASIS_META, RECIPE_KINDS, RECIPE_KIND_META, RECIPE_LINE_ROLES, ROLE_LABEL,
+  areaWasteAddPct, effectiveWastePct, lineCostPerSqm, minOrderSqm, parseDecimal, perSqmOf, recipeCost, recipeForArea, sumRecipeCosts, toInput,
+  type QtyBasis, type RecipeCost, type RecipeKind, type RecipeLineRole,
 } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { KindBadge, PickedItem, eur, fetchItemInfo, num } from './recipe-ui';
 import { saveRecipeAction } from './actions';
 
 type Item = { mtrl: number; code: string; name: string; unit: string | null };
-type LineState = Item & { key: string; qty: string; waste: string; price: string; notes: string; lastBuy: number | null; role: RecipeLineRole };
+type LineState = Item & {
+  key: string; qty: string; waste: string; price: string; notes: string; lastBuy: number | null; role: RecipeLineRole;
+  /** Πώς γράφτηκε η ποσότητα: ανά m², ανά σετ, ή ως απόδοση m²/μονάδα. */
+  basis: QtyBasis; setSqm: string; coats: string; packSize: string; packLabel: string;
+  /** Ανοιχτές οι λεπτομέρειες (φύρα, συσκευασία, σημείωση) — κλειστές από προεπιλογή. */
+  open: boolean;
+};
 
 let seq = 0;
 const nextKey = () => `n${++seq}`;
@@ -37,7 +44,9 @@ const guessRole = (name: string): RecipeLineRole => ROLE_HINTS.find(([re]) => re
 
 const fromRecipe = (r: RecipeView): LineState[] => r.lines.map((l) => ({
   key: nextKey(), mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit,
-  qty: toInput(l.qtyPerSqm), waste: toInput(l.wastePct, 2), price: toInput(l.unitPrice), notes: l.notes ?? '', lastBuy: null, role: l.role,
+  qty: toInput(l.qty || l.qtyPerSqm), waste: toInput(l.wastePct, 2), price: toInput(l.unitPrice), notes: l.notes ?? '', lastBuy: null, role: l.role,
+  basis: l.basis, setSqm: toInput(l.setSqm ?? 0), coats: String(l.coats || 1), packSize: toInput(l.packSize ?? 0), packLabel: l.packLabel ?? '',
+  open: false,
 }));
 
 /** Κενό ή άκυρο → 0 για τα προαιρετικά πεδία. */
@@ -91,6 +100,11 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
   const [materialPrice, setMaterialPrice] = React.useState(toInput(initial?.materialPrice ?? 0));
   const [waste, setWaste] = React.useState(toInput(initial?.wastePct ?? 0, 2));
   const [labor, setLabor] = React.useState(toInput(initial?.laborCostPerSqm ?? 0));
+  const [format, setFormat] = React.useState(initial?.format ?? '');
+  const [jointMin, setJointMin] = React.useState(toInput(initial?.jointMinMm ?? 0, 1));
+  const [jointMax, setJointMax] = React.useState(toInput(initial?.jointMaxMm ?? 0, 1));
+  const [sqmPerPack, setSqmPerPack] = React.useState(toInput(initial?.sqmPerPack ?? 0, 2));
+  const [packLabel, setPackLabel] = React.useState(initial?.packLabel ?? '');
   const [laborItem, setLaborItem] = React.useState<{ mtrl: number; code: string; name: string } | null>(initial?.labor ?? null);
   const [lines, setLines] = React.useState<LineState[]>(() => (initial ? fromRecipe(initial) : []));
   const [area, setArea] = React.useState('100');
@@ -130,7 +144,10 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
 
   const addLine = async (p: RegistryPick) => {
     const key = nextKey();
-    setLines((ls) => [...ls, { key, mtrl: p.id, code: p.code, name: p.name, unit: null, qty: '', waste: '', price: '', notes: '', lastBuy: null, role: guessRole(p.name) }]);
+    setLines((ls) => [...ls, {
+      key, mtrl: p.id, code: p.code, name: p.name, unit: null, qty: '', waste: '', price: '', notes: '', lastBuy: null, role: guessRole(p.name),
+      basis: 'PER_SQM' as QtyBasis, setSqm: '', coats: '1', packSize: '', packLabel: '', open: false,
+    }]);
     const info = (await fetchItemInfo([p.id]))[p.id];
     const lp = info?.lastPurchase?.unitCost ?? null;
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, unit: info?.unit ?? null, lastBuy: lp, price: l.price.trim() === '' && lp != null ? toInput(lp) : l.price } : l)));
@@ -154,6 +171,11 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
     if (!t) return;
     setLines(fromRecipe(t));
     setWaste(toInput(t.wastePct, 2));
+    setFormat(t.format ?? '');
+    setJointMin(toInput(t.jointMinMm ?? 0, 1));
+    setJointMax(toInput(t.jointMaxMm ?? 0, 1));
+    setSqmPerPack(toInput(t.sqmPerPack ?? 0, 2));
+    setPackLabel(t.packLabel ?? '');
     setLabor(toInput(t.laborCostPerSqm));
     setLaborItem(t.labor);
     if (!description.trim() && t.description) setDescription(t.description);
@@ -173,10 +195,16 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
     const qty = parseDecimal(l.qty);
     const w = optNum(l.waste);
     const p = optNum(l.price);
-    const err = !Number.isFinite(qty) || qty <= 0 ? 'Ποσότητα/m² > 0'
-      : !Number.isFinite(w) || w < 0 || w > 100 ? 'Φύρα 0–100%'
-        : !Number.isFinite(p) || p < 0 ? 'Τιμή ≥ 0' : null;
-    return { l, qty, w, p, err };
+    const setSqm = optNum(l.setSqm);
+    const coats = l.basis === 'PER_SET' ? 1 : Math.max(1, Math.round(optNum(l.coats) || 1));
+    const packSize = optNum(l.packSize);
+    const perSqm = perSqmOf({ qty: Number.isFinite(qty) ? qty : 0, basis: l.basis, setSqm, coats });
+    const err = !Number.isFinite(qty) || qty <= 0 ? (l.basis === 'YIELD' ? 'Απόδοση m²/μονάδα > 0' : 'Ποσότητα > 0')
+      : l.basis === 'PER_SET' && !(setSqm > 0) ? 'Πόσα m² καλύπτει το σετ;'
+        : !Number.isFinite(w) || w < 0 || w > 100 ? 'Φύρα 0–100%'
+          : !Number.isFinite(p) || p < 0 ? 'Τιμή ≥ 0'
+            : !Number.isFinite(packSize) || packSize < 0 ? 'Συσκευασία ≥ 0' : null;
+    return { l, qty, w, p, setSqm, coats, packSize, perSqm, err };
   });
   const simpleValid = !Object.keys(errors).length && parsedLines.every((x) => !x.err);
   const compositeValid = !errors.name && stages.length >= 1;
@@ -192,11 +220,22 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
   };
 
   const safe = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
-  const calcLines = parsedLines.map((x) => ({ name: x.l.name, unit: x.l.unit, qtyPerSqm: safe(x.qty), wastePct: safe(x.w), unitPrice: safe(x.p) }));
-  const calc = { mtrlName: main?.name ?? null, materialPrice: safe(priceN), wastePct: safe(wasteN), laborCostPerSqm: safe(laborN), lines: calcLines };
+  const calcLines = parsedLines.map((x) => ({
+    name: x.l.name, unit: x.l.unit, qtyPerSqm: safe(x.perSqm), wastePct: safe(x.w), unitPrice: safe(x.p),
+    packSize: safe(x.packSize) || null, packLabel: x.l.packLabel.trim() || null,
+  }));
+  const packN = safe(optNum(sqmPerPack));
+  const calc = {
+    mtrlName: main?.name ?? null, materialPrice: safe(priceN), wastePct: safe(wasteN), laborCostPerSqm: safe(laborN),
+    sqmPerPack: packN || null, packLabel: packLabel.trim() || null, lines: calcLines,
+  };
   const cost = recipeCost(calc);
   const areaN = parseDecimal(area);
-  const forArea = recipeForArea(calc, Number.isFinite(areaN) ? areaN : 0);
+  const areaSafe = Number.isFinite(areaN) ? areaN : 0;
+  const forArea = recipeForArea(calc, areaSafe);
+  // Φύρα και ελάχιστη επιφάνεια για ΑΥΤΑ τα τετραγωνικά — ο χρήστης πρέπει να τα βλέπει, όχι να τα μαντεύει.
+  const areaAdd = areaWasteAddPct(areaSafe);
+  const minSqm = minOrderSqm({ sqmPerPack: packN || null, lines: parsedLines.map((x) => ({ basis: x.l.basis, setSqm: x.setSqm })) });
 
   const goNext = () => {
     if (!stepValid[step]) { setTouched(true); return; }
@@ -221,7 +260,14 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
         : {
             name: name.trim(), kind, description: description.trim() || null, mtrl: main?.mtrl ?? null,
             materialPrice: priceN, wastePct: wasteN, laborCostPerSqm: laborN, laborMtrl: laborItem?.mtrl ?? null,
-            lines: parsedLines.map((x) => ({ mtrl: x.l.mtrl, qtyPerSqm: x.qty, wastePct: x.w, unitPrice: x.p, notes: x.l.notes.trim() || null, role: x.l.role })),
+            format: format.trim() || null,
+            jointMinMm: safe(optNum(jointMin)) || null, jointMaxMm: safe(optNum(jointMax)) || null,
+            sqmPerPack: packN || null, packLabel: packLabel.trim() || null,
+            lines: parsedLines.map((x) => ({
+              mtrl: x.l.mtrl, qty: x.qty, basis: x.l.basis, setSqm: x.l.basis === 'PER_SET' ? x.setSqm : null, coats: x.coats,
+              packSize: safe(x.packSize) || null, packLabel: x.l.packLabel.trim() || null,
+              wastePct: x.w, unitPrice: x.p, notes: x.l.notes.trim() || null, role: x.l.role,
+            })),
             components: [],
           };
       const res = await saveRecipeAction(initial?.id ?? null, payload);
@@ -393,7 +439,33 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                   <Label htmlFor="recipe-waste" className="mb-1 block text-(length:--fs-12)">Φύρα κύριου υλικού (%)</Label>
                   <Input id="recipe-waste" inputMode="decimal" value={waste} onChange={(e) => setWaste(e.target.value)} disabled={readOnly} placeholder="π.χ. 10" className={field} aria-invalid={touched && !!errors.waste} />
                   {err('waste')}
-                  <p className="mt-1 text-(length:--fs-11) text-muted-foreground">Κόψιμο & χαλάσματα. Τυπικά 8–12%.</p>
+                  <p className="mt-1 text-(length:--fs-11) text-muted-foreground">
+                    Κόψιμο και χαλάσματα σε κανονικό δωμάτιο — τυπικά 8–12%. Στους μικρούς χώρους το σύστημα την ανεβάζει μόνο του:{' '}
+                    {AREA_WASTE_BRACKETS.filter((b) => b.addPct > 0).map((b) => `${b.label} +${b.addPct}%`).join(' · ')}.
+                  </p>
+                </div>
+                <div className="sm:col-span-2">
+                  <Label htmlFor="recipe-format" className="mb-1 block text-(length:--fs-12)">Φορμά και πάχος</Label>
+                  <Input id="recipe-format" value={format} onChange={(e) => setFormat(e.target.value)} maxLength={120} disabled={readOnly}
+                    placeholder="π.χ. 40×50×random, 1,8 cm — ή: opus, 4 μεγέθη, 2 cm" className="h-9 text-(length:--fs-13)" />
+                  <p className="mt-1 text-(length:--fs-11) text-muted-foreground">Ο αρμόστοκος και η φύρα αλλάζουν με το φορμά — γι' αυτό κάθε φορμά θέλει δική του συνταγή.</p>
+                </div>
+                <div>
+                  <Label className="mb-1 block text-(length:--fs-12)">Πλάτος αρμού (mm)</Label>
+                  <div className="flex items-center gap-2">
+                    <Input inputMode="decimal" value={jointMin} onChange={(e) => setJointMin(e.target.value)} disabled={readOnly} placeholder="από" className={field} aria-label="Ελάχιστο πλάτος αρμού (mm)" />
+                    <span className="text-(length:--fs-12) text-muted-foreground" aria-hidden>–</span>
+                    <Input inputMode="decimal" value={jointMax} onChange={(e) => setJointMax(e.target.value)} disabled={readOnly} placeholder="έως" className={field} aria-label="Μέγιστο πλάτος αρμού (mm)" />
+                  </div>
+                  <p className="mt-1 text-(length:--fs-11) text-muted-foreground">Για ποιο αρμό ισχύει η κατανάλωση αρμόστοκου.</p>
+                </div>
+                <div>
+                  <Label className="mb-1 block text-(length:--fs-12)">Συσκευασία κύριου υλικού</Label>
+                  <div className="flex items-center gap-2">
+                    <Input inputMode="decimal" value={sqmPerPack} onChange={(e) => setSqmPerPack(e.target.value)} disabled={readOnly} placeholder="m²" className={field} aria-label="Τετραγωνικά ανά συσκευασία" />
+                    <Input value={packLabel} onChange={(e) => setPackLabel(e.target.value)} disabled={readOnly} maxLength={40} placeholder="κιβώτιο" className="h-9 text-(length:--fs-13)" aria-label="Όνομα συσκευασίας" />
+                  </div>
+                  <p className="mt-1 text-(length:--fs-11) text-muted-foreground">π.χ. 16 m² ανά κιβώτιο. Οι παραγγελίες στρογγυλοποιούνται σε ακέραια κιβώτια.</p>
                 </div>
                 <div className="sm:col-span-2">
                   <Label htmlFor="recipe-desc" className="mb-1 block text-(length:--fs-12)">Περιγραφή / οδηγίες</Label>
@@ -411,7 +483,9 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
               <div className="mb-1 flex items-baseline justify-between gap-2">
                 <span className="text-(length:--fs-12) tabular-nums text-muted-foreground">{lines.length} υλικά · {eur.format(cost.accessories)}/m²</span>
               </div>
-              <Callout tone="example" icon={<FiZap className="size-3.5" />}><b>Παράδειγμα:</b> κόλλα πλακιδίων ≈ 4 kg/m², αρμόστοκος ≈ 0,4 kg/m², αστάρι ≈ 0,2 lt/m². Οι ποσότητες εξαρτώνται από το μέγεθος του πλακιδίου.</Callout>
+              <Callout tone="example" icon={<FiZap className="size-3.5" />}>
+                <b>Γράψ&apos; το όπως το λες:</b> «κόλλα 9 kg <b>ανά m²</b>» · «2 σακιά Base <b>ανά σετ</b> που καλύπτει 40 m²» · «εμποτισμός 7,5 m² <b>ανά λίτρο</b>, 2 χέρια». Το σύστημα βγάζει μόνο του την ποσότητα ανά τετραγωνικό.
+              </Callout>
 
               {lines.length === 0 && (
                 <p className="mb-3 rounded-lg bg-muted/50 px-3 py-4 text-center text-(length:--fs-12) text-muted-foreground">
@@ -437,7 +511,7 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                         </div>
                       )}
                     </div>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:pl-7">
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-6 sm:pl-7">
                       <div>
                         <Label htmlFor={`${l.key}-role`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Ρόλος *</Label>
                         <select
@@ -451,12 +525,32 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                         </select>
                       </div>
                       <div>
-                        <Label htmlFor={`${l.key}-qty`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Ποσότητα/m²{l.unit ? ` (${l.unit})` : ''} *</Label>
+                        <Label htmlFor={`${l.key}-basis`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Πώς το μετράς *</Label>
+                        <select
+                          id={`${l.key}-basis`}
+                          value={l.basis}
+                          onChange={(e) => patchLine(l.key, { basis: e.target.value as QtyBasis })}
+                          disabled={readOnly}
+                          title={QTY_BASIS_META[l.basis].hint}
+                          className="h-9 w-full rounded-md border border-input bg-background px-2 text-(length:--fs-13) disabled:opacity-60"
+                        >
+                          {QTY_BASES.map((b) => <option key={b} value={b}>{QTY_BASIS_META[b].label}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <Label htmlFor={`${l.key}-qty`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">
+                          {l.basis === 'YIELD' ? 'm² ανά μονάδα *' : `Ποσότητα${l.unit ? ` (${l.unit})` : ''} *`}
+                        </Label>
                         <Input id={`${l.key}-qty`} inputMode="decimal" value={l.qty} onChange={(e) => patchLine(l.key, { qty: e.target.value })} disabled={readOnly} className={field} aria-invalid={touched && !!lineErr} />
                       </div>
                       <div>
-                        <Label htmlFor={`${l.key}-waste`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Φύρα (%)</Label>
-                        <Input id={`${l.key}-waste`} inputMode="decimal" value={l.waste} onChange={(e) => patchLine(l.key, { waste: e.target.value })} disabled={readOnly} placeholder="0" className={field} />
+                        {l.basis === 'PER_SET' ? (<>
+                          <Label htmlFor={`${l.key}-set`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Καλύπτει (m²) *</Label>
+                          <Input id={`${l.key}-set`} inputMode="decimal" value={l.setSqm} onChange={(e) => patchLine(l.key, { setSqm: e.target.value })} disabled={readOnly} placeholder="π.χ. 40" className={field} aria-invalid={touched && !!lineErr} />
+                        </>) : (<>
+                          <Label htmlFor={`${l.key}-coats`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Χέρια</Label>
+                          <Input id={`${l.key}-coats`} inputMode="numeric" value={l.coats} onChange={(e) => patchLine(l.key, { coats: e.target.value })} disabled={readOnly} placeholder="1" className={field} />
+                        </>)}
                       </div>
                       <div>
                         <Label htmlFor={`${l.key}-price`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Τιμή μονάδας (€)</Label>
@@ -467,10 +561,49 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                         <span className="h-9 content-center text-(length:--fs-13) font-semibold tabular-nums">{eur.format(calcLines[i] ? lineCostPerSqm(calcLines[i]) : 0)}</span>
                       </div>
                     </div>
-                    {l.lastBuy != null && <p className="mt-1 text-(length:--fs-11) text-muted-foreground sm:pl-7">Τελευταία αγορά: {eur.format(l.lastBuy)}{l.unit ? ` / ${l.unit}` : ''}</p>}
-                    {(!readOnly || l.notes) && (
-                      <Input value={l.notes} onChange={(e) => patchLine(l.key, { notes: e.target.value })} disabled={readOnly} maxLength={500} placeholder="Σημείωση (προαιρετικά) — π.χ. μόνο σε υγρούς χώρους" className="mt-2 h-8 text-(length:--fs-12) sm:ml-7 sm:w-[calc(100%-1.75rem)]" aria-label={`Σημείωση για «${l.name}»`} />
+
+                    {/* Τι σημαίνει αυτό που μόλις έγραψε, με δικά του λόγια — ώστε να μην κάνει διαιρέσεις στο κεφάλι του. */}
+                    {parsedLines[i].perSqm > 0 && (
+                      <p className="mt-1.5 text-(length:--fs-12) text-muted-foreground sm:pl-7">
+                        {l.basis === 'PER_SET' ? `${num(parsedLines[i].qty)} ${l.unit ?? 'μον.'} ανά ${num(parsedLines[i].setSqm)} m²`
+                          : l.basis === 'YIELD' ? `${num(parsedLines[i].qty)} m² ανά ${l.unit ?? 'μονάδα'}${parsedLines[i].coats > 1 ? ` × ${parsedLines[i].coats} χέρια` : ''}`
+                            : `${num(parsedLines[i].qty)} ${l.unit ?? 'μον.'}/m²${parsedLines[i].coats > 1 ? ` × ${parsedLines[i].coats} χέρια` : ''}`}
+                        {' → '}
+                        <b className="font-medium text-foreground tabular-nums">{num(parsedLines[i].perSqm, 4)} {l.unit ?? 'μον.'}/m²</b>
+                        {parsedLines[i].packSize > 0 && <> · συσκευασία {num(parsedLines[i].packSize)} {l.unit ?? 'μον.'}</>}
+                      </p>
                     )}
+
+                    {/* Σταδιακή αποκάλυψη: φύρα, συσκευασία και σημείωση μόνο όταν χρειάζονται. */}
+                    {(!readOnly || l.notes || l.packSize) && (
+                      <button type="button" onClick={() => patchLine(l.key, { open: !l.open })}
+                        className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md text-(length:--fs-11) text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:ml-7"
+                        aria-expanded={l.open}>
+                        {l.open ? <FiChevronUp className="size-3.5" aria-hidden /> : <FiChevronDown className="size-3.5" aria-hidden />}
+                        Φύρα, συσκευασία, σημείωση
+                      </button>
+                    )}
+                    {l.open && (
+                      <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:pl-7">
+                        <div>
+                          <Label htmlFor={`${l.key}-waste`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Φύρα (%)</Label>
+                          <Input id={`${l.key}-waste`} inputMode="decimal" value={l.waste} onChange={(e) => patchLine(l.key, { waste: e.target.value })} disabled={readOnly} placeholder="0" className={field} />
+                        </div>
+                        <div>
+                          <Label htmlFor={`${l.key}-pack`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Περιεχόμενο συσκευασίας{l.unit ? ` (${l.unit})` : ''}</Label>
+                          <Input id={`${l.key}-pack`} inputMode="decimal" value={l.packSize} onChange={(e) => patchLine(l.key, { packSize: e.target.value })} disabled={readOnly} placeholder="π.χ. 25" className={field} />
+                        </div>
+                        <div>
+                          <Label htmlFor={`${l.key}-packname`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Λέγεται</Label>
+                          <Input id={`${l.key}-packname`} value={l.packLabel} onChange={(e) => patchLine(l.key, { packLabel: e.target.value })} disabled={readOnly} maxLength={40} placeholder="σακί" className="h-9 text-(length:--fs-13)" />
+                        </div>
+                        <div className="col-span-2 sm:col-span-1">
+                          <Label htmlFor={`${l.key}-notes`} className="mb-0.5 block text-(length:--fs-11) text-muted-foreground">Σημείωση</Label>
+                          <Input id={`${l.key}-notes`} value={l.notes} onChange={(e) => patchLine(l.key, { notes: e.target.value })} disabled={readOnly} maxLength={500} placeholder="π.χ. μόνο σε υγρούς χώρους" className="h-9 text-(length:--fs-13)" />
+                        </div>
+                      </div>
+                    )}
+                    {l.lastBuy != null && <p className="mt-1 text-(length:--fs-11) text-muted-foreground sm:pl-7">Τελευταία αγορά: {eur.format(l.lastBuy)}{l.unit ? ` / ${l.unit}` : ''}</p>}
                     {touched && lineErr && <p role="alert" className="mt-1 text-(length:--fs-11) text-destructive sm:pl-7">{lineErr}</p>}
                   </li>
                 ))}
@@ -597,24 +730,50 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                 ) : (
                 <table className="mt-3 w-full text-(length:--fs-12)">
                   <thead className="text-left text-(length:--fs-11) text-muted-foreground">
-                    <tr><th className="pb-1 font-medium">Υλικό</th><th className="pb-1 text-right font-medium">Ποσότητα</th><th className="pb-1 text-right font-medium">€</th></tr>
+                    <tr><th className="pb-1 font-medium">Υλικό</th><th className="pb-1 text-right font-medium">Χρειάζεται</th><th className="pb-1 text-right font-medium">Παραγγελία</th><th className="pb-1 text-right font-medium">€</th></tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {forArea.rows.map((r) => (
                       <tr key={r.key}>
                         <td className="max-w-0 truncate py-1 pr-2" title={r.name}>{r.name}</td>
                         <td className="whitespace-nowrap py-1 text-right tabular-nums">{num(r.qty)}{r.unit ? ` ${r.unit}` : ''}</td>
+                        <td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">
+                          {r.pack
+                            ? <span title={r.pack.leftover > 0 ? `Περισσεύουν ${num(r.pack.leftover)}${r.unit ? ` ${r.unit}` : ''}` : 'Χωρίς υπόλοιπο'}>
+                                {num(r.pack.packs, 0)} × {r.packLabel || 'συσκ.'}
+                                {r.pack.leftover > 0 && <span className="text-amber-700"> (+{num(r.pack.leftover)})</span>}
+                              </span>
+                            : <span className="text-muted-foreground">—</span>}
+                        </td>
                         <td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">{eur.format(r.cost)}</td>
                       </tr>
                     ))}
-                    <tr><td className="py-1 pr-2">Εργατικά</td><td /><td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">{eur.format(forArea.labor)}</td></tr>
+                    <tr><td className="py-1 pr-2">Εργατικά</td><td /><td /><td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">{eur.format(forArea.labor)}</td></tr>
                   </tbody>
                   <tfoot>
-                    <tr className="border-t border-border font-semibold"><td className="pt-1.5">Σύνολο</td><td /><td className="whitespace-nowrap pt-1.5 text-right tabular-nums">{eur.format(forArea.total)}</td></tr>
+                    <tr className="border-t border-border font-semibold"><td className="pt-1.5">Σύνολο</td><td /><td /><td className="whitespace-nowrap pt-1.5 text-right tabular-nums">{eur.format(forArea.total)}</td></tr>
                   </tfoot>
                 </table>
                 )}
-                <p className="mt-2 text-(length:--fs-11) text-muted-foreground">Οι ποσότητες περιλαμβάνουν τη φύρα.</p>
+                {mode !== 'composite' && (
+                  <p className="mt-2 text-(length:--fs-11) text-muted-foreground">
+                    {areaAdd > 0
+                      ? <>Φύρα κύριου υλικού <b className="font-medium text-foreground tabular-nums">{num(effectiveWastePct(safe(wasteN), areaSafe), 2)}%</b> — {num(safe(wasteN), 2)}% της συνταγής <b>+{areaAdd}%</b> επειδή τα {num(areaSafe, 2)} m² είναι μικρή επιφάνεια. Τα βοηθητικά δεν κόβονται· εκεί μετράει η συσκευασία.</>
+                      : <>Φύρα κύριου υλικού {num(safe(wasteN), 2)}% — πάνω από 40 m² δεν μπαίνει προσαύξηση μικρού χώρου.</>}
+                  </p>
+                )}
+                {mode !== 'composite' && minSqm > 0 && (
+                  <p className={cn('mt-2 flex items-start gap-1.5 rounded-md px-2 py-1.5 text-(length:--fs-12) ring-1 ring-inset',
+                    areaSafe > 0 && areaSafe < minSqm
+                      ? 'bg-amber-50 text-amber-900 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800'
+                      : 'bg-muted/50 text-muted-foreground ring-transparent')}>
+                    <FiPackage className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                    <span>
+                      Ελάχιστη επιφάνεια <b className="font-medium tabular-nums">{num(minSqm, 2)} m²</b> — τόσο καλύπτει η μικρότερη κλειστή συσκευασία (κιβώτιο ή σετ) και δεν σπάει.
+                      {areaSafe > 0 && areaSafe < minSqm && <> Στα {num(areaSafe, 2)} m² ο πελάτης πληρώνει υλικό που δεν θα μπει.</>}
+                    </span>
+                  </p>
+                )}
               </div>
 
               <Callout tone="info" icon={<FiInfo className="size-3.5" />}>Όταν η συνταγή μπει σε προσφορά/έργο: το κύριο υλικό & τα βοηθητικά γράφονται ως είδη (ποσότητα × m², με φύρα) και τα εργατικά ως η υπηρεσία που διάλεξες.</Callout>

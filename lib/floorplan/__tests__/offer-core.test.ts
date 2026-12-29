@@ -22,7 +22,8 @@ describe('κάτοψη → προσφορά', () => {
     expect(out.kind).toBe('PRODUCT_INSTALL');
     expect(out.missing).toEqual([]);
     expect(out.lines.map((l) => l.name)).toEqual(['Πλακάκι 60x60', 'Κόλλα', 'Τοποθέτηση πλακιδίων', 'Πάρκετ δρυς']);
-    expect(out.lines[0]).toMatchObject({ qty: 26.95, unitPrice: 20, notes: 'Χώρος: Σαλόνι · 24,50 m²' });
+    // 24,5 m² είναι μικρός χώρος: φύρα 10% + 3% προσαύξηση → 24,5 × 1,13
+    expect(out.lines[0]).toMatchObject({ qty: 27.685, unitPrice: 20, notes: 'Χώρος: Σαλόνι · 24,50 m²' });
     expect(out.lines[2]).toMatchObject({ kind: 'SERVICE', mtrl: 90, qty: 24.5, unitPrice: 12 });
     // Σκέτο είδος: τιμή λιανικής × m², χωρίς περιθώριο
     expect(out.lines[3]).toMatchObject({ kind: 'MATERIAL', mtrl: 50, unit: 'm²', qty: 12, unitPrice: 35, notes: 'Χώρος: Υπνοδωμάτιο · 12,00 m²' });
@@ -32,8 +33,8 @@ describe('κάτοψη → προσφορά', () => {
     const out = floorPlanOffer({ rooms, recipes, items, markupPct: 10, mode: 'bundled' });
     expect(out.lines).toHaveLength(2);
     expect(out.lines[0].notes).toMatch(/^Χώρος: Σαλόνι · 24,50 m² — Περιλαμβάνει: /);
-    // κόστος/m² = 22 + 2 + 12 = 36 → +10% = 39,6
-    expect(out.lines[0].unitPrice).toBeCloseTo(39.6);
+    // κόστος/m² = 20×1,13 + 2 + 12 = 36,6 (φύρα 10% + 3% για τα 24,5 m²) → +10% = 40,26
+    expect(out.lines[0].unitPrice).toBeCloseTo(40.26);
     expect(out.lines[1].unitPrice).toBe(35);
   });
 

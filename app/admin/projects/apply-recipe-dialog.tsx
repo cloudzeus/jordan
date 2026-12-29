@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { RegistrySearch } from '@/components/admin/registry-search';
-import { RECIPE_KINDS, RECIPE_KIND_META, parseDecimal, recipeForArea } from '@/lib/install-recipes-core';
+import { RECIPE_KINDS, RECIPE_KIND_META, orderQty, parseDecimal, recipeForArea } from '@/lib/install-recipes-core';
 import type { RecipeView } from '@/lib/install-recipes';
 import { emitProjectRefresh } from './project-events';
 import { StockBadge, useStock } from './contracts/editor/stock';
@@ -70,12 +70,13 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
   const rows = preview && recipe ? [
     ...(recipe.mtrl ? [preview.rows[0]] : []),
     ...preview.rows.slice(1),
-    ...(labor && recipe.laborCostPerSqm > 0 ? [{ key: 'labor', name: labor.name, unit: 'm²', qty: sqmN, cost: preview.labor }] : []),
+    ...(labor && recipe.laborCostPerSqm > 0 ? [{ key: 'labor', name: labor.name, unit: 'm²', qty: sqmN, cost: preview.labor, pack: null, packLabel: null }] : []),
   ] : [];
-  const total = rows.reduce((s, r) => s + r.cost, 0);
+  // Το σύνολο ακολουθεί ό,τι θα γραφτεί: ακέραιες συσκευασίες όπου υπάρχουν.
+  const total = rows.reduce((s, r) => s + (r.qty > 0 ? (r.cost / r.qty) * orderQty(r) : 0), 0);
   // Απόθεμα των υλικών της συνταγής για αυτά τα m² — «επαρκεί / λείπουν» πριν μπουν στον προϋπολογισμό.
   const mtrlOf = (key: string) => (key === 'main' ? recipe?.mtrl ?? null : key.startsWith('l') ? recipe?.lines[Number(key.slice(1))]?.mtrl ?? null : null);
-  const stock = useStock(rows.map((r) => ({ kind: 'MATERIAL' as const, mtrl: mtrlOf(r.key), code: null, name: r.name, unit: r.unit, qty: r.qty })));
+  const stock = useStock(rows.map((r) => ({ kind: 'MATERIAL' as const, mtrl: mtrlOf(r.key), code: null, name: r.name, unit: r.unit, qty: orderQty(r) })));
   const laborSkipped = !!recipe && recipe.laborCostPerSqm > 0 && !labor;
 
   const submit = async (e: React.FormEvent) => {
@@ -183,7 +184,12 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
                               <span className="block truncate" title={r.name}>{r.name}</span>
                               {mtrlOf(r.key) != null && <span className="mt-0.5 block"><StockBadge need={stock.byMtrl.get(mtrlOf(r.key)!)} /></span>}
                             </td>
-                            <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">{qtyFmt.format(r.qty)}{r.unit ? ` ${r.unit}` : ''}</td>
+                            <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                              {qtyFmt.format(orderQty(r))}{r.unit ? ` ${r.unit}` : ''}
+                              {r.pack && r.pack.leftover > 0 && (
+                                <span className="block text-(length:--fs-10) text-muted-foreground">{r.pack.packs} × {r.packLabel || 'συσκ.'} · χρειάζονται {qtyFmt.format(r.qty)}</span>
+                              )}
+                            </td>
                             <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">{eur.format(r.cost)}</td>
                           </tr>
                         ))}
@@ -195,7 +201,7 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
                   </div>
                 )}
                 {recipe && !recipe.mtrl && <p className="text-(length:--fs-11) text-muted-foreground">Γενική συνταγή: το κύριο υλικό δεν μπαίνει — προσθέστε το χωριστά με «Προσθήκη υλικού».</p>}
-                {recipe && <p className="text-(length:--fs-11) text-muted-foreground">Οι ποσότητες περιλαμβάνουν τη φύρα. Κάθε γραμμή σημειώνεται «Συνταγή … · m²» και αφαιρείται όπως κάθε γραμμή προϋπολογισμού.</p>}
+                {recipe && <p className="text-(length:--fs-11) text-muted-foreground">Οι ποσότητες περιλαμβάνουν τη φύρα — μεγαλύτερη στους μικρούς χώρους — και στρογγυλοποιούνται σε ακέραιες συσκευασίες. Κάθε γραμμή σημειώνεται «Συνταγή … · m²» και αφαιρείται όπως κάθε γραμμή προϋπολογισμού.</p>}
               </>
             )}
             {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-(length:--fs-12) text-destructive">{error}</p>}

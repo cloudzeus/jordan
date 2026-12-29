@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { lastPurchasePrices } from '@/lib/last-purchase-price';
-import { RECIPE_KINDS, RECIPE_LINE_ROLES, recipeCost, recipeForArea, sumRecipeCosts, type RecipeCost, type RecipeKind, type RecipeLineRole } from '@/lib/install-recipes-core';
+import { QTY_BASES, RECIPE_KINDS, RECIPE_LINE_ROLES, minOrderSqm, orderQty, perSqmOf, recipeCost, recipeForArea, sumRecipeCosts, type QtyBasis, type RecipeCost, type RecipeKind, type RecipeLineRole } from '@/lib/install-recipes-core';
 
 export class RecipeError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -10,7 +10,11 @@ export class RecipeError extends Error {
 
 export type RecipeLineView = {
   id: string; mtrl: number; code: string; name: string; unit: string | null;
+  /** Παράγωγο από `qty`/`basis`/`setSqm`/`coats` — οι υπολογισμοί διαβάζουν αυτό. */
   qtyPerSqm: number; wastePct: number; unitPrice: number; notes: string | null; role: RecipeLineRole;
+  /** Όπως το έγραψε ο χρήστης. */
+  qty: number; basis: QtyBasis; setSqm: number | null; coats: number;
+  packSize: number | null; packLabel: string | null;
 };
 
 export type RecipeView = {
@@ -25,6 +29,13 @@ export type RecipeView = {
   materialPrice: number;
   wastePct: number;
   laborCostPerSqm: number;
+  format: string | null;
+  jointMinMm: number | null;
+  jointMaxMm: number | null;
+  sqmPerPack: number | null;
+  packLabel: string | null;
+  /** Η μικρότερη επιφάνεια που έχει νόημα: κιβώτιο ή κλειστό σετ. 0 = χωρίς περιορισμό. */
+  minSqm: number;
   /** Υπηρεσία με την οποία μπαίνουν τα εργατικά στον προϋπολογισμό έργου. */
   labor: { mtrl: number; code: string; name: string } | null;
   copiedFrom: { id: string; name: string } | null;
@@ -47,9 +58,20 @@ export const recipeInput = z.object({
   wastePct: pct.default(0),
   laborCostPerSqm: money.default(0),
   laborMtrl: z.number().int().positive().nullish().transform((v) => v ?? null),
+  format: z.string().trim().max(120).nullish().transform((v) => v || null),
+  jointMinMm: z.number().min(0).max(100).nullish().transform((v) => v ?? null),
+  jointMaxMm: z.number().min(0).max(100).nullish().transform((v) => v ?? null),
+  sqmPerPack: z.number().positive().max(1e5).nullish().transform((v) => v ?? null),
+  packLabel: z.string().trim().max(40).nullish().transform((v) => v || null),
   lines: z.array(z.object({
     mtrl: z.number().int().positive(),
-    qtyPerSqm: z.number().positive('Η ποσότητα ανά m² πρέπει να είναι μεγαλύτερη από 0').max(1e6),
+    /** Ο αριθμός όπως γράφτηκε· η βάση λέει τι σημαίνει. */
+    qty: z.number().positive('Η ποσότητα πρέπει να είναι μεγαλύτερη από 0').max(1e6),
+    basis: z.enum(QTY_BASES).default('PER_SQM'),
+    setSqm: z.number().positive().max(1e5).nullish().transform((v) => v ?? null),
+    coats: z.number().int().min(1, 'Τουλάχιστον ένα χέρι').max(20).default(1),
+    packSize: z.number().positive().max(1e6).nullish().transform((v) => v ?? null),
+    packLabel: z.string().trim().max(40).nullish().transform((v) => v || null),
     wastePct: pct.default(0),
     unitPrice: money.default(0),
     /** Τι ΕΙΝΑΙ το υλικό — τροφοδοτεί τον έλεγχο «τι λείπει από αυτή την τοποθέτηση». */
@@ -58,7 +80,13 @@ export const recipeInput = z.object({
   })).max(100, 'Έως 100 υλικά ανά συνταγή'),
   // Σύνθετη συνταγή: στάδια-αναφορές σε άλλες (απλές) συνταγές, στη σειρά 1..6.
   components: z.array(z.object({ childId: z.string().min(1) })).max(6, 'Έως 6 στάδια ανά σύνθετη συνταγή').default([]),
-});
+})
+  .refine((v) => v.lines.every((l) => l.basis !== 'PER_SET' || (l.setSqm ?? 0) > 0), {
+    message: 'Στο σετ λείπει το «καλύπτει N m²» — χωρίς αυτό δεν βγαίνει ποσότητα ανά m²', path: ['lines'],
+  })
+  .refine((v) => (v.jointMinMm ?? 0) <= (v.jointMaxMm ?? Infinity), {
+    message: 'Το ελάχιστο πλάτος αρμού δεν γίνεται μεγαλύτερο από το μέγιστο', path: ['jointMinMm'],
+  });
 export type RecipeInput = z.infer<typeof recipeInput>;
 
 export const recipeCopyInput = z.object({
@@ -82,19 +110,22 @@ const loadRows = (where: { id?: string } = {}) => prisma.installRecipe.findMany(
 
 /** Κοινό χτίσιμο view από οποιαδήποτε εγγραφή συνταγής (με τις γραμμές της), με έτοιμα τα στάδια. */
 function viewOf(
-  r: { id: string; name: string; kind: RecipeKind; description: string | null; mtrl: number | null; mtrlCode: string | null; mtrlName: string | null; mtrlUnit: string | null; materialPrice: number; wastePct: number; laborCostPerSqm: number; laborMtrl: number | null; laborCode: string | null; laborName: string | null; copiedFromId: string | null; updatedAt: Date; lines: Row['lines'] },
+  r: { id: string; name: string; kind: RecipeKind; description: string | null; mtrl: number | null; mtrlCode: string | null; mtrlName: string | null; mtrlUnit: string | null; materialPrice: number; wastePct: number; laborCostPerSqm: number; laborMtrl: number | null; laborCode: string | null; laborName: string | null; format: string | null; jointMinMm: number | null; jointMaxMm: number | null; sqmPerPack: number | null; packLabel: string | null; copiedFromId: string | null; updatedAt: Date; lines: Row['lines'] },
   names: Map<string, string>,
   components: RecipeView[],
 ): RecipeView {
   const lines = r.lines.map((l) => ({
     id: l.id, mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit,
     qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role as RecipeLineRole,
+    qty: l.qty, basis: l.basis as QtyBasis, setSqm: l.setSqm, coats: l.coats, packSize: l.packSize, packLabel: l.packLabel,
   }));
   const own = recipeCost({ materialPrice: r.materialPrice, wastePct: r.wastePct, laborCostPerSqm: r.laborCostPerSqm, lines });
   return {
     id: r.id, name: r.name, kind: r.kind, description: r.description,
     mtrl: r.mtrl, mtrlCode: r.mtrlCode, mtrlName: r.mtrlName, mtrlUnit: r.mtrlUnit,
     materialPrice: r.materialPrice, wastePct: r.wastePct, laborCostPerSqm: r.laborCostPerSqm,
+    format: r.format, jointMinMm: r.jointMinMm, jointMaxMm: r.jointMaxMm, sqmPerPack: r.sqmPerPack, packLabel: r.packLabel,
+    minSqm: minOrderSqm({ sqmPerPack: r.sqmPerPack, lines }),
     labor: r.laborMtrl ? { mtrl: r.laborMtrl, code: r.laborCode ?? '', name: r.laborName ?? '' } : null,
     copiedFrom: r.copiedFromId && names.has(r.copiedFromId) ? { id: r.copiedFromId, name: names.get(r.copiedFromId)! } : null,
     updatedAt: r.updatedAt.toISOString(),
@@ -155,10 +186,20 @@ async function buildData(input: RecipeInput) {
       mtrl: input.mtrl, mtrlCode: main?.code ?? null, mtrlName: main?.name ?? null, mtrlUnit: main?.unit ?? null,
       materialPrice: input.materialPrice, wastePct: input.wastePct, laborCostPerSqm: input.laborCostPerSqm,
       laborMtrl: input.laborMtrl, laborCode: labor?.code ?? null, laborName: labor?.name ?? null,
+      format: input.format, jointMinMm: input.jointMinMm, jointMaxMm: input.jointMaxMm,
+      sqmPerPack: input.sqmPerPack, packLabel: input.packLabel,
     },
     lines: input.lines.map((l, i) => {
       const it = items.get(l.mtrl)!;
-      return { mtrl: l.mtrl, code: it.code, name: it.name, unit: it.unit, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role, sortOrder: i };
+      // `qtyPerSqm` είναι ΠΑΡΑΓΩΓΟ: γράφεται μόνο εδώ, από αυτό που έγραψε ο χρήστης.
+      const qtyPerSqm = perSqmOf(l);
+      if (!(qtyPerSqm > 0)) throw new RecipeError(`Η ποσότητα του «${it.name}» βγάζει 0 ανά m² — ελέγξτε τον αριθμό και τη βάση`);
+      return {
+        mtrl: l.mtrl, code: it.code, name: it.name, unit: it.unit, qtyPerSqm,
+        qty: l.qty, basis: l.basis, setSqm: l.basis === 'PER_SET' ? l.setSqm : null, coats: l.basis === 'PER_SET' ? 1 : l.coats,
+        packSize: l.packSize, packLabel: l.packLabel,
+        wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role, sortOrder: i,
+      };
     }),
   };
 }
@@ -235,7 +276,12 @@ export async function copyRecipe(id: string, input: RecipeCopyInput, userId: str
     wastePct: src.wastePct,
     laborCostPerSqm: src.laborCostPerSqm,
     laborMtrl: src.laborMtrl,
-    lines: src.lines.map((l) => ({ mtrl: l.mtrl, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role })),
+    format: src.format, jointMinMm: src.jointMinMm, jointMaxMm: src.jointMaxMm,
+    sqmPerPack: src.sqmPerPack, packLabel: src.packLabel,
+    lines: src.lines.map((l) => ({
+      mtrl: l.mtrl, qty: l.qty, basis: l.basis, setSqm: l.setSqm, coats: l.coats,
+      packSize: l.packSize, packLabel: l.packLabel, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role,
+    })),
     components: [],
   });
   // Σύνθετη πηγή → το αντίγραφο κρατά τα ίδια στάδια (ίδιες αναφορές, ίδια σειρά).
@@ -307,8 +353,9 @@ export async function applyRecipeToBudget(prjc: number, input: ApplyRecipeInput,
     const calc = recipeForArea({ ...t.r, lines: t.r.lines }, input.sqm);
     const note = isComposite ? `Συνταγή «${parent.name}» · στάδιο «${t.r.name}» · ${sqmStr} m²` : `Συνταγή «${parent.name}» · ${sqmStr} m²`;
     return [
-      ...(t.r.mtrl ? [row(t.r.mtrl, calc.rows[0].qty, t.r.materialPrice, note)] : []),
-      ...t.r.lines.map((l, i) => row(l.mtrl, calc.rows[i + 1].qty, l.unitPrice, note)),
+      // Στον προϋπολογισμό μπαίνει ό,τι ΑΓΟΡΑΖΕΤΑΙ: ακέραια κιβώτια και σακιά, όχι κλάσματα.
+      ...(t.r.mtrl ? [row(t.r.mtrl, orderQty(calc.rows[0]), t.r.materialPrice, note)] : []),
+      ...t.r.lines.map((l, i) => row(l.mtrl, orderQty(calc.rows[i + 1]), l.unitPrice, note)),
       ...(t.laborMtrl && t.r.laborCostPerSqm > 0 ? [row(t.laborMtrl, input.sqm, t.r.laborCostPerSqm, note)] : []),
     ];
   }).filter((d) => d.qty > 0);

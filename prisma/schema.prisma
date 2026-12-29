@@ -4359,6 +4359,13 @@ enum KnowhowKind {
   FIELD // από το έργο / το συνεργείο
 }
 
+/// Πώς γράφτηκε η ποσότητα ενός υλικού στη συνταγή. Βλ. `lib/install-recipes-core.ts → perSqmOf`.
+enum RecipeQtyBasis {
+  PER_SQM // ποσότητα ανά τετραγωνικό (κόλλα 9 kg/m²)
+  PER_SET // ποσότητα ανά κλειστό σετ που καλύπτει N m² (2 σακιά ανά 40 m²)
+  YIELD // απόδοση: πόσα m² βγάζει μία μονάδα σε ένα χέρι (7,5 m² ανά λίτρο)
+}
+
 enum RecipeMaterialKind {
   TILE // πλακάκι
   STONE // πέτρα
@@ -4428,7 +4435,16 @@ model InstallRecipe {
   mtrlName        String?
   mtrlUnit        String?
   materialPrice   Float                    @default(0) // τιμή κύριου υλικού ανά m²
-  wastePct        Float                    @default(0) // φύρα κύριου υλικού (%)
+  wastePct        Float                    @default(0) // φύρα κύριου υλικού (%) — βάση· η μικρή επιφάνεια την ανεβάζει (AREA_WASTE_BRACKETS)
+  /// Φορμά και πάχος όπως τα λέει ο προμηθευτής: «40×50×random, 1,8 cm», «opus, 4 μεγέθη». Ο αρμός
+  /// και η φύρα αλλάζουν με το φορμά — γι' αυτό η συνταγή είναι ΑΝΑ ΦΟΡΜΑ, όχι ανά προϊόν.
+  format          String?
+  /// Για ποιο πλάτος αρμού ισχύει η κατανάλωση αρμόστοκου (mm).
+  jointMinMm      Float?
+  jointMaxMm      Float?
+  /// Το κύριο υλικό έρχεται σε κλειστή συσκευασία: πόσα m² έχει το κιβώτιο/παλέτα και πώς λέγεται.
+  sqmPerPack      Float?
+  packLabel       String?
   laborCostPerSqm Float                    @default(0) // εργατικό κόστος ανά m²
   // Υπηρεσία (MTRL) με την οποία μπαίνουν τα εργατικά στον προϋπολογισμό έργου — προαιρετική
   laborMtrl       Int?
@@ -4470,7 +4486,20 @@ model InstallRecipeLine {
   code      String
   name      String
   unit      String?
+  /// ΠΑΡΑΓΩΓΟ — γράφεται πάντα από τον server (`perSqmOf`), ποτέ από τη φόρμα. Όλοι οι υπολογισμοί
+  /// το διαβάζουν· η πηγή της αλήθειας είναι τα `qty` + `basis` + `setSqm` + `coats` από κάτω.
   qtyPerSqm Float // ποσότητα ανά m² (στη βασική μονάδα του είδους)
+  /// Ο αριθμός ΟΠΩΣ τον γράφει ο πελάτης, στη βάση που διαλέγει.
+  qty       Float          @default(0)
+  basis     RecipeQtyBasis @default(PER_SQM)
+  /// Πόσα m² καλύπτει το κλειστό σετ — μόνο όταν `basis = PER_SET`.
+  setSqm    Float?
+  /// Χέρια (στρώσεις). Στο PER_SET είναι ήδη μέσα στη συνταγή του σετ και αγνοείται.
+  coats     Int            @default(1)
+  /// Περιεχόμενο μίας συσκευασίας στη μονάδα του είδους (σακί 25 kg, δοχείο 5 L): οι παραγγελίες
+  /// στρογγυλοποιούνται προς τα πάνω σε ακέραιες συσκευασίες — τα σακιά δεν σπάνε.
+  packSize  Float?
+  packLabel String?
   wastePct  Float          @default(0) // φύρα (%)
   unitPrice Float          @default(0) // τιμή ανά μονάδα
   /// Τι είναι η γραμμή — τροφοδοτεί τον έλεγχο «τι λείπει από αυτή την τοποθέτηση».

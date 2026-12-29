@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OFFER_SCOPES, includedCost, lineCostPerSqm, lineQtyWithWaste, parseDecimal, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
+import { OFFER_SCOPES, areaWasteAddPct, effectiveWastePct, includedCost, lineCostPerSqm, lineQtyWithWaste, minOrderSqm, orderQty, packsFor, parseDecimal, perSqmOf, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
 
 const recipe = {
   mtrlName: 'Πλακάκι 60x60',
@@ -166,5 +166,80 @@ describe('σύνθετη συνταγή (στάδια)', () => {
     const empty = { ...stageB, components: [] };
     // components κενό = απλή: εδώ η stageB είναι απλή με υλικό, οπότε βγάζει γραμμές κανονικά
     expect(recipeToOfferLines(empty, 100, { markupPct: 0, mode: 'detailed' }).length).toBeGreaterThan(0);
+  });
+});
+
+// ── Πώς γράφεται η ποσότητα: ανά m², ανά σετ, ή ως απόδοση ─────────────────────────────────────
+describe('βάση ποσότητας', () => {
+  it('ανά m²: τα χέρια πολλαπλασιάζουν', () => {
+    expect(perSqmOf({ qty: 9, basis: 'PER_SQM' })).toBe(9);
+    expect(perSqmOf({ qty: 0.15, basis: 'PER_SQM', coats: 2 })).toBeCloseTo(0.3);
+  });
+
+  it('σετ: 2 σακιά ανά 40 m² → 0,05 σακιά/m²', () => {
+    expect(perSqmOf({ qty: 2, basis: 'PER_SET', setSqm: 40 })).toBeCloseTo(0.05);
+    // Τα χέρια είναι ήδη μέσα στη συνταγή του σετ — δεν ξαναμετρούν.
+    expect(perSqmOf({ qty: 2, basis: 'PER_SET', setSqm: 40, coats: 3 })).toBeCloseTo(0.05);
+    // Σετ χωρίς m²: δεν βγάζει ποσότητα (το zod το κόβει πριν φτάσει εδώ).
+    expect(perSqmOf({ qty: 2, basis: 'PER_SET', setSqm: null })).toBe(0);
+  });
+
+  it('απόδοση: 7,5 m² ανά λίτρο σε 2 χέρια → 0,267 λίτρα/m²', () => {
+    expect(perSqmOf({ qty: 7.5, basis: 'YIELD' })).toBeCloseTo(0.1333, 4);
+    expect(perSqmOf({ qty: 7.5, basis: 'YIELD', coats: 2 })).toBeCloseTo(0.2667, 4);
+  });
+
+  it('άκυρη ποσότητα → 0', () => {
+    expect(perSqmOf({ qty: 0, basis: 'PER_SQM' })).toBe(0);
+    expect(perSqmOf({ qty: NaN, basis: 'YIELD' })).toBe(0);
+  });
+});
+
+describe('φύρα κατά επιφάνεια', () => {
+  it('όσο μικρότερος ο χώρος, τόσο μεγαλύτερη η φύρα', () => {
+    expect(areaWasteAddPct(4)).toBe(10);
+    expect(areaWasteAddPct(12)).toBe(6);
+    expect(areaWasteAddPct(30)).toBe(3);
+    expect(areaWasteAddPct(200)).toBe(0);
+    // Χωρίς επιφάνεια δεν μαντεύουμε.
+    expect(areaWasteAddPct(0)).toBe(0);
+  });
+
+  it('η προσαύξηση μπαίνει πάνω στη φύρα της συνταγής', () => {
+    expect(effectiveWastePct(10, 4)).toBe(20);
+    expect(effectiveWastePct(10, 500)).toBe(10);
+  });
+
+  it('το μπάνιο 4 m² τρώει περισσότερο υλικό από την αυλή', () => {
+    const small = recipeForArea(recipe, 4);
+    // 4 × (1 + 20%) = 4,8 m² πλακάκι για 4 m² δάπεδο.
+    expect(small.rows[0].qty).toBeCloseTo(4.8);
+    // Τα βοηθητικά ΔΕΝ κόβονται: η απώλειά τους είναι η συσκευασία, όχι η κοπή.
+    expect(small.rows[1].qty).toBeCloseTo(21);
+  });
+});
+
+describe('συσκευασίες που δεν σπάνε', () => {
+  it('στρογγυλοποίηση σε ακέραια σακιά, με το υπόλοιπο', () => {
+    expect(packsFor(21, 25)).toEqual({ packs: 1, ordered: 25, leftover: 4 });
+    expect(packsFor(51, 25)).toEqual({ packs: 3, ordered: 75, leftover: 24 });
+    // Ακριβώς δύο σακιά: κανένα υπόλοιπο, καμία τρίτη συσκευασία από στρογγυλοποίηση.
+    expect(packsFor(50, 25)).toEqual({ packs: 2, ordered: 50, leftover: 0 });
+    expect(packsFor(21, null)).toBeNull();
+  });
+
+  it('η παραγγελία παίρνει ακέραιες συσκευασίες', () => {
+    const r = recipeForArea({ ...recipe, lines: [{ ...recipe.lines[0], packSize: 25, packLabel: 'σακί' }] }, 100);
+    expect(r.rows[1].qty).toBeCloseTo(525);
+    expect(r.rows[1].pack).toMatchObject({ packs: 21, ordered: 525 });
+    expect(orderQty(r.rows[1])).toBe(525);
+    expect(orderQty(r.rows[0])).toBe(r.rows[0].qty);
+  });
+
+  it('ελάχιστη επιφάνεια: το μεγαλύτερο αδιαίρετο βήμα', () => {
+    expect(minOrderSqm({ sqmPerPack: 16, lines: [] })).toBe(16);
+    expect(minOrderSqm({ sqmPerPack: null, lines: [{ basis: 'PER_SET', setSqm: 40 }, { basis: 'PER_SQM' }] })).toBe(40);
+    expect(minOrderSqm({ sqmPerPack: 16, lines: [{ basis: 'PER_SET', setSqm: 40 }] })).toBe(40);
+    expect(minOrderSqm({ sqmPerPack: null, lines: [{ basis: 'PER_SQM' }] })).toBe(0);
   });
 });

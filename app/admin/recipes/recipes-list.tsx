@@ -181,7 +181,11 @@ function RecipeDetail({ recipe: r, canManage, onCopy }: { recipe: RecipeView; ca
                 {r.lines.map((l) => (
                   <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_90px_90px] items-center gap-1 py-1.5 text-(length:--fs-12)">
                     <span className="min-w-0 truncate">{l.name}</span>
-                    <span className="text-right tabular-nums text-muted-foreground">{num(l.qtyPerSqm)}{l.unit ? ` ${l.unit}` : ''}{l.wastePct ? <span className="text-(length:--fs-10)"> +{num(l.wastePct, 1)}%</span> : ''}</span>
+                    <span className="text-right tabular-nums text-muted-foreground" title={
+                      l.basis === 'PER_SET' ? `${num(l.qty)} ανά ${num(l.setSqm ?? 0)} m² (σετ)`
+                        : l.basis === 'YIELD' ? `${num(l.qty)} m² ανά μονάδα${l.coats > 1 ? ` × ${l.coats} χέρια` : ''}`
+                          : l.coats > 1 ? `${num(l.qty)}/m² × ${l.coats} χέρια` : ''
+                    }>{num(l.qtyPerSqm)}{l.unit ? ` ${l.unit}` : ''}{l.wastePct ? <span className="text-(length:--fs-10)"> +{num(l.wastePct, 1)}%</span> : ''}</span>
                     <span className="text-right tabular-nums font-medium">{eur.format(lineCostPerSqm(l))}</span>
                   </li>
                 ))}
@@ -239,7 +243,12 @@ function QuickEdit({ recipe: r, tone, onDone }: { recipe: RecipeView; tone: stri
       const res = await saveRecipeAction(r.id, {
         name: r.name, kind: r.kind, description: r.description, mtrl: r.mtrl,
         materialPrice: priceN, wastePct: wasteN, laborCostPerSqm: laborN, laborMtrl: r.labor?.mtrl ?? null,
-        lines: r.lines.map((l) => ({ mtrl: l.mtrl, qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes })),
+        format: r.format, jointMinMm: r.jointMinMm, jointMaxMm: r.jointMaxMm, sqmPerPack: r.sqmPerPack, packLabel: r.packLabel,
+        // Η γρήγορη επεξεργασία αλλάζει ΜΟΝΟ τιμή/φύρα/εργατικά — οι γραμμές περνούν αυτούσιες.
+        lines: r.lines.map((l) => ({
+          mtrl: l.mtrl, qty: l.qty, basis: l.basis, setSqm: l.setSqm, coats: l.coats,
+          packSize: l.packSize, packLabel: l.packLabel, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role,
+        })),
       });
       if (!res.ok) throw new Error(res.message);
       toast.success('Η συνταγή ενημερώθηκε');
