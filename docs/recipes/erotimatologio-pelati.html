@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Συνταγές τοποθέτησης — ερωτήσεις για να κλειδώσουμε τα στοιχεία</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 16mm 16mm; }
+  * { box-sizing: border-box; }
+  /* Χωρίς αυτό ο renderer πετάει τα φόντα στην εκτύπωση και οι λευκοί αριθμοί στους
+     μαύρους κύκλους γίνονται αόρατοι. */
+  html, body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  html { font-size: 10.5pt; }
+  body {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: #18181B; line-height: 1.5; margin: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 4pt; letter-spacing: -0.3pt; }
+  .sub { color: #52525B; font-size: 10pt; margin: 0 0 4pt; }
+  .meta { color: #71717A; font-size: 8.5pt; margin: 0 0 16pt; }
+  h2 {
+    font-size: 13pt; margin: 20pt 0 8pt; padding-bottom: 4pt;
+    border-bottom: 1.5pt solid #18181B; letter-spacing: -0.2pt;
+  }
+  p { margin: 0 0 7pt; }
+  ul { margin: 0 0 8pt; padding-left: 15pt; }
+  li { margin-bottom: 3pt; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9pt; }
+  th {
+    text-align: left; font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.4pt;
+    color: #52525B; border-bottom: 1pt solid #A1A1AA; padding: 4pt 6pt 3pt 0; font-weight: 600;
+  }
+  td { padding: 4pt 6pt 4pt 0; border-bottom: 0.5pt solid #E4E4E7; vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lead { font-size: 10.5pt; background: #F4F4F5; padding: 9pt 11pt; margin: 0 0 6pt; border-radius: 2pt; }
+  .how { font-size: 9pt; color: #52525B; margin: 0 0 14pt; }
+
+  /* Μία ερώτηση = ένα μπλοκ που δεν σπάει στη μέση της σελίδας. */
+  .q { margin: 0 0 11pt; page-break-inside: avoid; }
+  .q .head { display: flex; gap: 7pt; align-items: baseline; }
+  .q .n {
+    flex: none; display: inline-block; min-width: 17pt; height: 17pt; line-height: 17pt;
+    text-align: center; background: #18181B; color: #fff; border-radius: 50%;
+    font-size: 8.5pt; font-weight: 700;
+  }
+  .q.block .n { background: #BE123C; }
+  .q .t { font-size: 10.5pt; font-weight: 700; }
+  .q .ctx { font-size: 9pt; color: #3F3F46; margin: 3pt 0 0 24pt; }
+  .q .ask { font-size: 9.5pt; margin: 4pt 0 0 24pt; padding-left: 7pt; border-left: 2.5pt solid #0369A1; }
+  .q .ask b { color: #0C4A6E; }
+  .answer {
+    margin: 6pt 0 0 24pt; border: 0.75pt solid #D4D4D8; border-radius: 2pt;
+    padding: 5pt 8pt 14pt; font-size: 7.5pt; text-transform: uppercase;
+    letter-spacing: 0.4pt; color: #A1A1AA;
+  }
+  .legend { font-size: 8.5pt; color: #52525B; margin: 0 0 14pt; }
+  .legend .dot { display: inline-block; width: 8pt; height: 8pt; border-radius: 50%; background: #BE123C; margin-right: 4pt; vertical-align: -0.5pt; }
+  .close { margin-top: 18pt; background: #F0F9FF; border-left: 2.5pt solid #0369A1; padding: 8pt 11pt; font-size: 9.5pt; }
+  h2 { page-break-after: avoid; }
+  table { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Συνταγές τοποθέτησης</h1>
+<p class="sub">Ερωτήσεις για να κλειδώσουμε τα στοιχεία των χειρογράφων</p>
+<p class="meta">Δεκέμβριος 2026 · 20 ερωτήσεις</p>
+
+<p class="lead">
+  Καταχωρίσαμε στο σύστημα τις συνταγές από τα χειρόγραφα που μας δώσατε. Σε <b>20 σημεία</b>
+  χρειαζόμαστε την επιβεβαίωσή σας: άλλα δεν διαβάζονται, άλλα δεν δένουν αριθμητικά και άλλα
+  λείπουν τελείως από το χαρτί. Όπου κάναμε υπόθεση, τη γράφουμε για να την επιβεβαιώσετε ή να τη
+  διορθώσετε.
+</p>
+<p class="how">Απαντήστε με τον αριθμό της ερώτησης — δεν χρειάζεται τίποτα άλλο.</p>
+<p class="legend"><span class="dot"></span> Οι έξι πρώτες μας εμποδίζουν να βγάλουμε σωστή προσφορά. Οι υπόλοιπες βελτιώνουν την ακρίβεια.</p>
+
+<h2>Α. Αριθμοί που δεν δένουν μεταξύ τους</h2>
+
+<div class="q block">
+  <div class="head"><span class="n">1</span><span class="t">Προστασία cotto (Fila W68) — απόδοση ή κόστος;</span></div>
+  <p class="ctx">Γράφετε 7–8 m² ανά λίτρο ανά χέρι, και κόστος 2,60–3,40 €/m². Τα δύο δεν συμφωνούν: τα 140 € για τα 5 λίτρα βγάζουν 28 €/λίτρο, άρα στα 7–8 m²/λίτρο το κόστος είναι <b>3,50–4,00 €/m² ανά χέρι</b>. Τα 2,60–3,40 €/m² θα σήμαιναν απόδοση 8,2–10,8 m²/λίτρο. Το επίσημο φυλλάδιο της Fila δίνει 7–10 m²/λίτρο για χειροποίητο cotto, δηλαδή επιβεβαιώνει τη δική σας απόδοση.</p>
+  <p class="ask"><b>Ποιο από τα δύο ισχύει;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q block">
+  <div class="head"><span class="n">2</span><span class="t">Mineral stucco — 5 ή 15 σακιά;</span></div>
+  <p class="ctx">Γράφετε 5 σακιά των 18 kg για 150 m², δηλαδή 0,60 kg/m². Οι υπόλοιποι σοβάδες του ίδιου πίνακα είναι στα 2,0–2,5 kg/m². Με <b>15</b> σακιά βγαίνει 1,80 kg/m², που είναι η συνηθισμένη τιμή.</p>
+  <p class="ask"><b>5 ή 15 σακιά;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q block">
+  <div class="head"><span class="n">3</span><span class="t">Τα 900 kg κόλλας — πόσα σακιά;</span></div>
+  <p class="ctx">Γράφετε «900 kg × 14 €» και δίπλα «25 σακ. × 14 €». Τα 900 kg σε σακιά των 25 kg είναι <b>36</b> σακιά, όχι 25.</p>
+  <p class="ask"><b>Τα 14 € είναι η τιμή του σακιού των 25 kg;</b> Και τα 900 kg αφορούν τα 104 m² της ίδιας σελίδας (= 8,65 kg/m², που συμφωνεί με τα 9 kg/m² σας);</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<h2>Β. Σημεία που δεν διαβάζονται</h2>
+
+<div class="q block">
+  <div class="head"><span class="n">4</span><span class="t">Monastero opus — το τρίτο μέγεθος</span></div>
+  <p class="ctx">Διαβάζουμε 40×60, 40×40 και ένα τρίτο που μοιάζει με 40×20 ή 40×220.</p>
+  <p class="ask"><b>Ποιο είναι;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q block">
+  <div class="head"><span class="n">5</span><span class="t">Δεύτερη σελίδα, πάνω δεξιά</span></div>
+  <p class="ctx">Δεν διαβάζουμε τον τίτλο της ενότητας, ούτε τη σημείωση «0,80(;) × 26 m²/κιβώτιο ⇒ ×1,5».</p>
+  <p class="ask"><b>Για ποιο υλικό είναι, και τι σημαίνει αυτό το ×1,5;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q block">
+  <div class="head"><span class="n">6</span><span class="t">Τρίτη σελίδα — τίτλος και «Fauxtable»</span></div>
+  <p class="ctx">Διαβάζουμε τον τίτλο ως «Ασβεστοχρώματα» και μια γραμμή «Fauxtable (Mineral stucco)».</p>
+  <p class="ask"><b>Σωστά; Τι είναι το Fauxtable</b> — εμπορικό όνομα, τεχνική, ή κάτι άλλο;</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<h2>Γ. Στοιχεία που λείπουν από τα χειρόγραφα</h2>
+
+<div class="q">
+  <div class="head"><span class="n">7</span><span class="t">Πλάτος αρμού στο cotto</span></div>
+  <p class="ctx">Για τις πέτρες γράφετε το πλάτος (0,60–0,75 cm, 0,7–1,0 cm κ.λπ.), για το cotto όχι. Από τα κιλά αρμόστοκου υπολογίσαμε <b>7 mm</b> για το 15×30 και <b>6,5 mm</b> για το 12,5×25.</p>
+  <p class="ask"><b>Σωστά;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">8</span><span class="t">Κόλλα 9 kg/m² και διπλή επάλειψη</span></div>
+  <p class="ctx">Δίνετε 9 kg/m² σε όλες τις πέτρες, από το 40×ελεύθερο μέχρι το Cardo 100×60. Για φορμά 60×60 και πάνω οι κατασκευαστές δίνουν 9–13,5 kg/m², και στη φυσική πέτρα ζητούν διπλή επάλειψη (και στην πλάτη της πλάκας).</p>
+  <p class="ask"><b>Τα 9 kg/m² τα μετράτε με διπλή επάλειψη στα μεγάλα φορμά, ή χωρίς;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">9</span><span class="t">Τσιμεντοκονία — πόσα χέρια Base και Medium;</span></div>
+  <p class="ctx">Το σετ σας για 40 m² έχει 2 σακιά Base και 2 Medium, δηλαδή 1,0 kg/m² το καθένα — περίπου <b>ένα χέρι Base και δύο λεπτά χέρια Medium</b>. Τα εγχειρίδια περιγράφουν 2 χέρια Base + 2 Medium.</p>
+  <p class="ask"><b>Είναι σκόπιμο έτσι, ή λείπει ένα σακί Base από το σετ;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">10</span><span class="t">Εργατικά ανά τετραγωνικό</span></div>
+  <p class="ctx">Εργατικά γράφονται μόνο στο Saint Geory (4 €/m² για την προστασία).</p>
+  <p class="ask"><b>Πόσο χρεώνετε την τοποθέτηση ανά m²</b>, ανά υλικό ή ανά κατηγορία (πέτρα / cotto / τσιμεντοκονία / σοβάς);</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">11</span><span class="t">Προστασία Saint Geory — πόσα χέρια;</span></div>
+  <p class="ctx">Γράφετε 5,5 €/m² υλικά ανά χέρι. Η Fila ζητά 2 χέρια σε εξωτερικό χώρο.</p>
+  <p class="ask"><b>Πόσα χέρια βάζετε μέσα και πόσα έξω;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">12</span><span class="t">Φύρα</span></div>
+  <p class="ctx">Βάλαμε 10% σε όλες τις πέτρες και τα cotto.</p>
+  <p class="ask"><b>Είναι σωστό; Αλλάζει ανά υλικό ή ανά σχέδιο τοποθέτησης</b> (π.χ. πιο πολλή στο opus και στις διαγώνιες τοποθετήσεις);</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<h2>Δ. Είδη που λείπουν από το μητρώο ειδών</h2>
+
+<p>Το σύστημα δένει κάθε συνταγή με ένα είδος του μητρώου σας. Για τα παρακάτω δεν βρήκαμε είδος, και η συνταγή έμεινε «γενική».</p>
+
+<div class="q">
+  <div class="head"><span class="n">13</span><span class="t">Επτά προϊόντα χωρίς κωδικό</span></div>
+  <p class="ctx">Saint Geory · Old wood · Monastero 60×90 (υπάρχει 40×90 και 40×ελεύθερο) · Cotto 12,5×25 · Argila Fine 25 kg · Fila W68 · Isoquartz 15 kg.</p>
+  <p class="ask"><b>Τα πουλάτε; Αν ναι, με ποιους κωδικούς</b> — ή να τα καταχωρίσουμε εμείς;</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">14</span><span class="t">Cardo opus</span></div>
+  <p class="ctx">Το δέσαμε με το «ΠΕΤΡΙΝΟ ΔΑΠΕΔΟ CARDO σε βυζαντινή πλέξη» του μητρώου.</p>
+  <p class="ask"><b>Είναι το ίδιο με το «Cardo opus» των χειρογράφων</b> (40×60 / 40×40 / 40×20 / 20×20);</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">15</span><span class="t">Bastide — πάχος</span></div>
+  <p class="ctx">Τα χειρόγραφα γράφουν 1,8 cm, το μητρώο «ΦΥΣΙΚΗ ΠΕΤΡΑ BASTIDE 40&amp;50cm × ελεύθερα μήκη <b>2cm</b>».</p>
+  <p class="ask"><b>Ποιο ισχύει, ή είναι δύο διαφορετικά προϊόντα;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">16</span><span class="t">Αρμόστοκος</span></div>
+  <p class="ctx">Στο μητρώο υπάρχει μόνο ένας: ISOMAT MULTIFILL 2-5 (04) 5 KG.</p>
+  <p class="ask"><b>Αυτόν χρησιμοποιείτε σε όλα; Αν όχι, ποιον σε ποιο υλικό;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">17</span><span class="t">Κόλλα</span></div>
+  <p class="ctx">Στο μητρώο υπάρχουν δύο: ISOMAT AK-RAPID FLEX GREY 25 kg και ISOMAT AK20 ΛΕΥΚΗ 25 kg. Βάλαμε παντού την πρώτη. Η λευκή συνήθως πάει σε ανοιχτόχρωμη πέτρα και μάρμαρο.</p>
+  <p class="ask"><b>Ποια σε ποιο υλικό;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<h2>Ε. Συσκευασίες και ελάχιστες ποσότητες</h2>
+
+<div class="q">
+  <div class="head"><span class="n">18</span><span class="t">Πόσα m² έχει το κιβώτιο;</span></div>
+  <p class="ctx">Από τα χειρόγραφα ξέρουμε μόνο δύο: Cardo 16 m²/κιβώτιο και ένα ακόμη 26 m²/κιβώτιο. Το χρειαζόμαστε για να μη ζητάμε μισό κιβώτιο σε μια προσφορά.</p>
+  <p class="ask"><b>Τα υπόλοιπα πέτρινα και τα cotto, πόσα m² ανά κιβώτιο ή παλέτα;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">19</span><span class="t">Ελάχιστη επιφάνεια</span></div>
+  <p class="ctx">Το σετ τσιμεντοκονίας καλύπτει 40 m² και δεν σπάει. Σε δουλειά 20 m² ο πελάτης πληρώνει υλικό για 40.</p>
+  <p class="ask"><b>Δέχεστε τέτοια δουλειά; Χρεώνετε ολόκληρο το σετ, ή έχετε μικρότερη συσκευασία;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<h2>ΣΤ. Τιμές</h2>
+
+<div class="q">
+  <div class="head"><span class="n">20</span><span class="t">Τιμοκατάλογος</span></div>
+  <p class="ctx">Σχεδόν όλα τα είδη έχουν τιμή 0 στο μητρώο, οπότε οι συνταγές βγάζουν κόστος μηδέν.</p>
+  <p class="ask"><b>Μπορείτε να μας στείλετε τιμοκατάλογο</b> (τιμή ανά m² για τα κύρια υλικά, τιμή ανά σακί ή δοχείο για τα αναλώσιμα); Εναλλακτικά τις παίρνουμε από τα τελευταία τιμολόγια αγοράς.</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<p class="close">
+  Μόλις απαντήσετε, οι συνταγές κλειδώνουν και κάθε προσφορά θα βγαίνει αυτόματα: ποσότητες με τη
+  φύρα, ακέραιες συσκευασίες, εργατικά και σύνολο ανά τετραγωνικό.
+</p>
+
+</body>
+</html>
