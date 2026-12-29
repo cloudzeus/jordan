@@ -530,28 +530,37 @@ model SoftoneTrader {
 
 // Είδη & Υπηρεσίες (MTRL SODTYPE 51=είδος, 52=υπηρεσία) από SoftOne via GetTable.
 model SoftoneItem {
-  id         Int     @id @default(autoincrement())
-  mtrl       Int     @unique // SoftOne MTRL id
-  code       String // CODE (κύριος κωδικός)
-  code1      String? // CODE1 (Barcode / EAN)
-  code2      String? // CODE2 (Κωδ. εργοστασίου)
-  name       String // NAME (περιγραφή)
-  name2      String? // NAME1 (περιγραφή 2)
-  price      Float? // PRICER (λιανικής)
-  isService  Boolean @default(false) // SODTYPE=52
-  isActive   Boolean @default(true)
-  myDataCode String? // MYDATACODE («Κατηγορία myDATA») — χαρακτηρισμός του μητρώου
+  id          Int     @id @default(autoincrement())
+  mtrl        Int     @unique // SoftOne MTRL id
+  code        String // CODE (κύριος κωδικός)
+  code1       String? // CODE1 (Barcode / EAN)
+  code2       String? // CODE2 (Κωδ. εργοστασίου)
+  name        String // NAME (περιγραφή)
+  name2       String? // NAME1 (περιγραφή 2)
+  price       Float? // PRICER (λιανικής)
+  isService   Boolean @default(false) // SODTYPE=52
+  isActive    Boolean @default(true)
+  myDataCode  String? // MYDATACODE («Κατηγορία myDATA») — χαρακτηρισμός του μητρώου
   // Μονάδες μέτρησης (MTRUNIT ids). Η ΠΟΣΟΤΗΤΑ ΑΓΟΡΑΣ στο PURDOC (`QTY`) είναι στη μονάδα αγορών και
   // η SoftOne γράφει `QTY1 = QTY × buyRatio` στη βασική — π.χ. 2 κιβώτια × 100 = 200 τεμάχια.
-  unit1      String? // MTRUNIT1 «Μ.Μ» (βασική)
-  unitBuy    String? // MTRUNIT3 «Μ.Μ.Αγορών»
-  buyRatio   Float? // MU31 «Σχέση με κύρια» (βασικές ανά 1 μονάδα αγορών)
-  unitSell   String? // MTRUNIT4 «Μ.Μ.Πώλησης»
-  sellRatio  Float? // MU41
+  unit1       String? // MTRUNIT1 «Μ.Μ» (βασική)
+  unitBuy     String? // MTRUNIT3 «Μ.Μ.Αγορών»
+  buyRatio    Float? // MU31 «Σχέση με κύρια» (βασικές ανά 1 μονάδα αγορών)
+  unitSell    String? // MTRUNIT4 «Μ.Μ.Πώλησης»
+  sellRatio   Float? // MU41
+  // Στοιχεία μεταφοράς (MTRL), για να βγαίνουν κιλά και κυβικά μιας παραγγελίας χωρίς κλήση στο
+  // SoftOne. Μονάδες όπως τα γράφει το ERP: βάρη σε kg ανά ΒΑΣΙΚΗ μονάδα, όγκος σε m³ ανά βασική
+  // μονάδα, διαστάσεις σε mm. `null` = δεν έχει συμπληρωθεί (το μητρώο είναι σχεδόν άδειο εδώ).
+  weight      Float? // WEIGHT «Καθαρό βάρος» (kg)
+  grossWeight Float? // GWEIGHT «Μικτό βάρος» (kg) — αυτό ταξιδεύει
+  volume      Float? // VOLUME «Όγκος» (m³)
+  dim1        Float? // DIM1 «Μήκος» (mm)
+  dim2        Float? // DIM2 «Πλάτος» (mm)
+  dim3        Float? // DIM3 «Ύψος» (mm)
   // Σειριακοί αριθμοί: MTRSNUSE > 0 ⇒ η SoftOne κρατά S/N για το είδος (πίνακας SNLINES του PURDOC).
   // `null` = δεν έχει διαβαστεί ακόμη (συγχρονισμός πριν προστεθεί το πεδίο).
-  snUse      Int? // MTRSNUSE «SN»
-  snMask     String? // SNCODEMSK «Μορφή κωδ.SN»
+  snUse       Int? // MTRSNUSE «SN»
+  snMask      String? // SNCODEMSK «Μορφή κωδ.SN»
 
   @@index([name])
   @@index([code])

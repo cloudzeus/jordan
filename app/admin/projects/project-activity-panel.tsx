@@ -4,7 +4,7 @@ import * as React from 'react';
 import {
   FiRefreshCw, FiPackage, FiTool, FiFileText, FiAlertTriangle, FiSlash,
   FiShoppingCart, FiTrendingUp, FiArrowUpRight, FiArrowDownLeft, FiLayers, FiPlus, FiTrash2, FiTarget, FiMoreVertical,
-  FiBookOpen, FiShuffle,
+  FiBookOpen, FiShuffle, FiTruck,
 } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { confirmAction } from '@/components/ui/confirm-dialog';
@@ -14,6 +14,7 @@ import { ExpandableDocRow } from '@/components/admin/document-expand';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { ProjectActivity, ProjectDoc, ProjectMaterial } from '@/lib/project-activity';
 import type { BudgetLine } from '@/lib/project-budget';
+import { shippingLoad } from '@/lib/shipping-load';
 import { LedgerTab, MatchTab, LEDGER_TONE, MATCH_TONE } from './project-ledger-tabs';
 import { AddBudgetLineDialog } from './add-budget-line-dialog';
 import { ApplyRecipeDialog } from './apply-recipe-dialog';
@@ -298,6 +299,10 @@ function BudgetSection({
   // Κόστος με την τελευταία τιμή αγοράς — μόνο για γραμμές με γνωστή αγορά.
   const cost = lines.reduce((s, l) => s + (l.lastPurchase ? l.qty * l.lastPurchase.unitCost : 0), 0);
   const costKnown = lines.some((l) => l.lastPurchase);
+  // Φορτίο: τι πρέπει να φτάσει στο έργο, για προσφορά μεταφορικών. Μόνο στα υλικά.
+  const load = kind === 'materials'
+    ? shippingLoad(lines.map((l) => ({ qty: l.qty, item: { name: l.name, unit: l.unit, ...l.ship } })))
+    : null;
   const noun = kind === 'materials' ? 'υλικό' : 'υπηρεσία';
 
   const remove = async (l: BudgetLine) => {
@@ -345,6 +350,25 @@ function BudgetSection({
         <span className="text-(length:--fs-11) tabular-nums text-muted-foreground">
           {lines.length} · {eur.format(total)}{costKnown && <> · κόστος {eur.format(cost)}</>}
         </span>
+        {load && (load.kg > 0 || load.m3 > 0) && (
+          <span
+            className="inline-flex items-center gap-1 text-(length:--fs-11) tabular-nums text-muted-foreground"
+            title={load.complete
+              ? 'Φορτίο για προσφορά μεταφορικών'
+              : `Λείπουν στοιχεία: ${[...new Set([...load.missingKg, ...load.missingM3])].slice(0, 4).join(', ')}`}
+          >
+            <FiTruck className="size-3.5" aria-hidden />
+            {load.kg > 0 && <>{qtyFmt.format(load.kg)} kg</>}
+            {load.kg > 0 && load.m3 > 0 && ' · '}
+            {load.m3 > 0 && <>{load.m3.toLocaleString('el-GR', { maximumFractionDigits: 3 })} m³</>}
+            {!load.complete && <span className="text-amber-700">+ άγνωστα</span>}
+          </span>
+        )}
+        {load && load.kg === 0 && load.m3 === 0 && lines.length > 0 && (
+          <span className="inline-flex items-center gap-1 text-(length:--fs-11) text-muted-foreground" title="Κανένα υλικό δεν έχει βάρος ή όγκο στο μητρώο — συμπληρώστε τα στα Είδη για να βγει προσφορά μεταφορικών">
+            <FiTruck className="size-3.5" aria-hidden /> χωρίς στοιχεία μεταφοράς
+          </span>
+        )}
         {canManage && (
           <>
             <button type="button" onClick={onRecipe} className="ml-auto inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-(length:--fs-11) font-medium transition-colors duration-150 hover:bg-background" style={{ color: BUDGET_TONE }}>

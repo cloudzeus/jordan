@@ -477,6 +477,7 @@ const itemData = (r: ItemRow) => ({
   code: r.code, code1: r.code1, code2: r.code2, name: r.name || r.code, name2: r.name2,
   price: r.price, isService: r.isService, isActive: r.isActive, myDataCode: r.myDataCode,
   unit1: r.unit1, unitBuy: r.unitBuy, buyRatio: r.buyRatio, unitSell: r.unitSell, sellRatio: r.sellRatio,
+  weight: r.weight, grossWeight: r.grossWeight, volume: r.volume, dim1: r.dim1, dim2: r.dim2, dim3: r.dim3,
 });
 
 const projectData = (r: ProjectRow) => ({

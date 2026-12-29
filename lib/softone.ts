@@ -972,6 +972,17 @@ export interface ItemRow {
   /** UPDDATE / INSDATE αυτούσια (watermarks αυξητικού συγχρονισμού). */
   updDate?: string | null;
   insDate?: string | null;
+  /**
+   * Στοιχεία μεταφοράς: βάρη σε kg και όγκος σε m³ ανά ΒΑΣΙΚΗ μονάδα, διαστάσεις σε mm.
+   * `null` = κενό στο μητρώο (δηλαδή άγνωστο), ποτέ 0 — το 0 θα έβγαζε «μηδέν κιλά» σαν να ήταν
+   * μετρημένο.
+   */
+  weight: number | null;
+  grossWeight: number | null;
+  volume: number | null;
+  dim1: number | null;
+  dim2: number | null;
+  dim3: number | null;
   /** MTRSNUSE «SN»: > 0 ⇒ το είδος παρακολουθείται με σειριακούς · SNCODEMSK η μορφή τους. */
   snUse: number | null;
   snMask: string | null;
@@ -980,7 +991,14 @@ export interface ItemRow {
 const MTRL_FIELDS = [
   'MTRL', 'CODE', 'CODE1', 'CODE2', 'NAME', 'NAME1', 'PRICER', 'SODTYPE', 'ISACTIVE', 'MYDATACODE',
   'MTRUNIT1', 'MTRUNIT3', 'MU31', 'MTRUNIT4', 'MU41', 'UPDDATE', 'INSDATE', 'MTRSNUSE', 'SNCODEMSK',
+  'WEIGHT', 'GWEIGHT', 'VOLUME', 'DIM1', 'DIM2', 'DIM3',
 ];
+
+/** Θετικός αριθμός, αλλιώς `null`. Το 0 του SoftOne σημαίνει «ασυμπλήρωτο», όχι «μηδέν». */
+const posOrNull = (v: unknown): number | null => {
+  const n = Number(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
 
 /** Σχέση μονάδας: θετικός αριθμός, αλλιώς `null` (κενό/0 = «δεν ορίστηκε»). */
 const ratioOrNull = (v: unknown): number | null => {
@@ -1010,6 +1028,12 @@ function mapItem(o: Record<string, string>): ItemRow {
     insDate: o.INSDATE || null,
     snUse: o.MTRSNUSE === '' || o.MTRSNUSE == null || !Number.isFinite(Number(o.MTRSNUSE)) ? null : Number(o.MTRSNUSE),
     snMask: (o.SNCODEMSK ?? '').trim() || null,
+    weight: posOrNull(o.WEIGHT),
+    grossWeight: posOrNull(o.GWEIGHT),
+    volume: posOrNull(o.VOLUME),
+    dim1: posOrNull(o.DIM1),
+    dim2: posOrNull(o.DIM2),
+    dim3: posOrNull(o.DIM3),
   };
 }
 

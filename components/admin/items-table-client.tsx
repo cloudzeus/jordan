@@ -25,6 +25,7 @@ import { syncErrorMessage } from '@/lib/softone-sync/sync-error';
 
 import { MultiSelectCombo, type MultiGroup } from '@/components/ui/multi-select-combo';
 import { filterByItemGroups, itemGroupColor, itemGroupFilterOptions } from '@/lib/item-groups';
+import { SOURCE_LABEL, kgPerUnit, m3PerUnit, type LoadSource, type ShippingItem } from '@/lib/shipping-load';
 
 /** Ομάδα του είδους (πρόταση ή ανατεθειμένη) — lib/item-groups.ts. */
 export type ItemGroupTag = { key: string; name: string; path: string; status: string; review: boolean };
@@ -336,6 +337,26 @@ function ItemsBulkActions({ rows, allRows, variant, clear, onDone }: {
   );
 }
 
+/** Τα στοιχεία μεταφοράς μιας γραμμής, στη μορφή που θέλει ο υπολογισμός φορτίου. */
+const shipOf = (r: { name: string; unit1?: string | null; weight?: number | null; grossWeight?: number | null; volume?: number | null; dim1?: number | null; dim2?: number | null; dim3?: number | null }): ShippingItem => ({
+  name: r.name, unit: r.unit1 ?? null,
+  weight: r.weight ?? null, grossWeight: r.grossWeight ?? null, volume: r.volume ?? null,
+  dim1: r.dim1 ?? null, dim2: r.dim2 ?? null, dim3: r.dim3 ?? null,
+});
+/** Μπορεί αυτό το είδος να μπει σε προσφορά μεταφορικών; Θέλει και κιλά και κυβικά. */
+const shipOk = (r: Parameters<typeof shipOf>[0]) => kgPerUnit(shipOf(r)) != null && m3PerUnit(shipOf(r)) != null;
+
+/** Αριθμός με υπόμνημα από πού βγήκε· «—» όταν δεν τον ξέρουμε, που δεν σημαίνει μηδέν. */
+function ShipCell({ v, digits }: { v: { value: number; source: LoadSource } | null; digits: number }) {
+  if (!v) return <span className="text-muted-foreground/60">—</span>;
+  return (
+    <span className="tabular-nums" title={SOURCE_LABEL[v.source]}>
+      {v.value.toLocaleString('el-GR', { maximumFractionDigits: digits })}
+      {v.source === 'unit' && <span className="ml-0.5 text-muted-foreground/70" aria-hidden>*</span>}
+    </span>
+  );
+}
+
 export function ItemsTableClient({
   rows,
   variant,
@@ -356,13 +377,20 @@ export function ItemsTableClient({
   const [groupFilter, setGroupFilter] = React.useState<string[]>([]);
   /** Τα αδρανοποιημένα μένουν έξω: είναι ιστορικό, όχι δουλειά της ημέρας. */
   const [showInactive, setShowInactive] = React.useState(false);
+  /** Μόνο όσα δεν δίνουν κιλά ή κυβικά — αυτά μπλοκάρουν τις προσφορές μεταφορικών. */
+  const [onlyNoShipping, setOnlyNoShipping] = React.useState(false);
   const kind = variant === 'services' ? 'service' : 'item';
   const groupOptions = React.useMemo<MultiGroup[]>(() => itemGroupFilterOptions(rows, kind), [rows, kind]);
   const inactiveCount = React.useMemo(() => rows.filter((r) => r.isActive === false).length, [rows]);
+  const noShippingCount = React.useMemo(
+    () => (variant === 'products' ? rows.filter((r) => r.isActive !== false && !shipOk(r)).length : 0),
+    [rows, variant],
+  );
   const shownRows = React.useMemo(() => {
     const byGroup = filterByItemGroups(rows, groupFilter);
-    return showInactive ? byGroup : byGroup.filter((r) => r.isActive !== false);
-  }, [rows, groupFilter, showInactive]);
+    const byActive = showInactive ? byGroup : byGroup.filter((r) => r.isActive !== false);
+    return onlyNoShipping ? byActive.filter((r) => !shipOk(r)) : byActive;
+  }, [rows, groupFilter, showInactive, onlyNoShipping]);
 
   const sync = async () => {
     setBusy(true);
@@ -430,6 +458,22 @@ export function ItemsTableClient({
         cell: ({ row }) => <Qty v={Object.values(row.original.stock ?? {}).reduce((a, b) => a + b, 0)} strong />,
       });
     }
+    // Μεταφορικά: τι ζυγίζει και τι πιάνει μία μονάδα. Κενό = δεν το ξέρουμε (το μητρώο είναι
+    // σχεδόν άδειο εδώ) — το «—» δεν σημαίνει μηδέν.
+    if (variant === 'products') {
+      base.push(
+        {
+          id: 'shipKg', header: 'kg / μον.', size: 95, meta: { align: 'right' },
+          accessorFn: (r) => kgPerUnit(shipOf(r))?.value ?? -1,
+          cell: ({ row }) => <ShipCell v={kgPerUnit(shipOf(row.original))} digits={3} />,
+        },
+        {
+          id: 'shipM3', header: 'm³ / μον.', size: 95, meta: { align: 'right' },
+          accessorFn: (r) => m3PerUnit(shipOf(r))?.value ?? -1,
+          cell: ({ row }) => <ShipCell v={m3PerUnit(shipOf(row.original))} digits={4} />,
+        },
+      );
+    }
     base.push({
       accessorKey: 'price', header: 'Τιμή λιανικής', size: 130, meta: { align: 'right' },
       cell: ({ row }) => fmtPrice(row.original.price),
@@ -485,6 +529,12 @@ export function ItemsTableClient({
           Και τα ανενεργά <span className="tabular-nums">({inactiveCount.toLocaleString('el-GR')})</span>
         </label>
       )}
+      {variant === 'products' && noShippingCount > 0 && (
+        <label className="flex cursor-pointer items-center gap-1.5 text-(length:--fs-12) text-muted-foreground" title="Είδη που δεν δίνουν κιλά ή κυβικά — χωρίς αυτά δεν βγαίνει προσφορά μεταφορικών">
+          <Checkbox checked={onlyNoShipping} onCheckedChange={(v) => setOnlyNoShipping(!!v)} aria-label="Μόνο όσα δεν έχουν στοιχεία μεταφοράς" />
+          Χωρίς μεταφορικά <span className="tabular-nums">({noShippingCount.toLocaleString('el-GR')})</span>
+        </label>
+      )}
       {canManage && (
         <Button variant="secondary" size="sm" onClick={sync} disabled={busy} title="Συγχρονισμός ειδών και υπολοίπων από SoftOne">
           <FiRefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} />
@@ -505,6 +555,9 @@ export function ItemsTableClient({
         /* Χωρίς οριζόντιο scroll: με τις στήλες αποθηκών ο πίνακας δεν χωράει σε laptop. Σειρά
            θυσίας από τη λιγότερο προς την περισσότερο χρήσιμη στη δουλειά. */
         responsiveHide={['code2', 'code1', 'lastBuySupplier', 'lastBuyCost']}
+        /* Τα μεταφορικά αφορούν λίγους και θα έστενευαν την περιγραφή σε κάθε οθόνη: κρυφά από
+           προεπιλογή, ανοίγουν από το μενού «Στήλες» όταν κάποιος τα συμπληρώνει. */
+        initialColumnVisibility={variant === 'products' ? { shipKg: false, shipM3: false } : undefined}
         growColumnId="name"
         toolbar={toolbar}
         enableSelection={canManage}

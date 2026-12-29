@@ -313,7 +313,7 @@ describe('συσκευασία που σπάει και τιμή πώλησης'
   it('η γραμμή που σπάει παραγγέλνει το καθαρό, η άλλη ακέραιες συσκευασίες', () => {
     const base = { name: 'Κόλλα', unit: 'Κιλά', qtyPerSqm: 10, wastePct: 0, unitPrice: 1, packSize: 25 };
     const r = (breaks: boolean) => recipeForArea({
-      mtrl: 1, mtrlName: 'Πλακάκι', materialPrice: 0, wastePct: 0, laborCostPerSqm: 0,
+      mtrlName: 'Πλακάκι', materialPrice: 0, wastePct: 0, laborCostPerSqm: 0,
       lines: [{ ...base, packBreaks: breaks }],
     }, 11).rows[1];
     expect(orderQty(r(false))).toBe(125); // 110 kg → 5 σακιά των 25

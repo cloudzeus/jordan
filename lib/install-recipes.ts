@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import type { ShippingItem } from '@/lib/shipping-load';
 import { lastPurchasePrices } from '@/lib/last-purchase-price';
 import { QTY_BASES, RECIPE_KINDS, RECIPE_LINE_ROLES, minOrderSqm, orderQty, perSqmOf, recipeCost, recipeForArea, sumRecipeCosts, type QtyBasis, type RecipeCost, type RecipeKind, type RecipeLineRole } from '@/lib/install-recipes-core';
 
@@ -168,15 +169,29 @@ export async function getRecipe(id: string): Promise<RecipeView | null> {
  * Στιγμιότυπο ειδών από τον καθρέφτη: κωδικός, όνομα, μονάδα (όνομα MTRUNIT). Τα στοιχεία
  * ΔΕΝ έρχονται από τον client. Ό,τι λείπει από τον καθρέφτη απορρίπτεται.
  */
-async function snapshotItems(mtrls: number[]) {
+type ItemSnapshot = {
+  code: string; name: string; unit: string | null; isService: boolean;
+} & Omit<ShippingItem, 'name' | 'unit'>;
+
+async function snapshotItems(mtrls: number[]): Promise<Map<number, ItemSnapshot>> {
   const ids = [...new Set(mtrls)];
-  if (!ids.length) return new Map<number, { code: string; name: string; unit: string | null; isService: boolean }>();
-  const items = await prisma.softoneItem.findMany({ where: { mtrl: { in: ids } }, select: { mtrl: true, code: true, name: true, unit1: true, isService: true } });
+  if (!ids.length) return new Map<number, ItemSnapshot>();
+  const items = await prisma.softoneItem.findMany({
+    where: { mtrl: { in: ids } },
+    select: {
+      mtrl: true, code: true, name: true, unit1: true, isService: true,
+      weight: true, grossWeight: true, volume: true, dim1: true, dim2: true, dim3: true,
+    },
+  });
   const unitCodes = [...new Set(items.map((i) => i.unit1).filter((u): u is string => !!u))];
   const units = unitCodes.length
     ? new Map((await prisma.softoneLookup.findMany({ where: { kind: 'MTRUNIT', code: { in: unitCodes } }, select: { code: true, name: true } })).map((u) => [u.code, u.name]))
     : new Map<string, string>();
-  const out = new Map(items.map((i) => [i.mtrl, { code: i.code, name: i.name, unit: i.unit1 ? units.get(i.unit1) ?? null : null, isService: i.isService }]));
+  const out = new Map(items.map((i) => [i.mtrl, {
+    code: i.code, name: i.name, unit: i.unit1 ? units.get(i.unit1) ?? null : null, isService: i.isService,
+    // Στοιχεία μεταφοράς, για τα κιλά και τα κυβικά μιας παραγγελίας.
+    weight: i.weight, grossWeight: i.grossWeight, volume: i.volume, dim1: i.dim1, dim2: i.dim2, dim3: i.dim3,
+  }]));
   const missing = ids.filter((id) => !out.has(id));
   if (missing.length) throw new RecipeError('Κάποιο είδος δεν βρέθηκε στο μητρώο — κάντε συγχρονισμό ειδών από το SoftOne');
   return out;
@@ -304,16 +319,25 @@ export async function copyRecipe(id: string, input: RecipeCopyInput, userId: str
   });
 }
 
-export type RecipeItemInfo = { unit: string | null; lastPurchase: { unitCost: number; date: string; fincode: string } | null };
+export type RecipeItemInfo = {
+  unit: string | null;
+  lastPurchase: { unitCost: number; date: string; fincode: string } | null;
+  /** Για τα μεταφορικά: βάρη kg και όγκος m³ ανά βασική μονάδα, διαστάσεις mm. */
+  ship: Omit<ShippingItem, 'name' | 'unit'>;
+};
 
 /** Μονάδα (MTRUNIT) και τελευταία τιμή αγοράς ανά είδος — για την προσυμπλήρωση της φόρμας. */
 export async function recipeItemInfo(mtrls: number[]): Promise<Record<number, RecipeItemInfo>> {
-  const items = await snapshotItems(mtrls).catch(() => new Map<number, { unit: string | null }>());
+  const items = await snapshotItems(mtrls).catch(() => new Map<number, ItemSnapshot>());
   const lp = await lastPurchasePrices([...items.keys()]).catch(() => new Map());
   const out: Record<number, RecipeItemInfo> = {};
   for (const [mtrl, it] of items) {
     const l = lp.get(mtrl);
-    out[mtrl] = { unit: it.unit, lastPurchase: l ? { unitCost: l.unitCost, date: l.date, fincode: l.fincode } : null };
+    out[mtrl] = {
+      unit: it.unit,
+      lastPurchase: l ? { unitCost: l.unitCost, date: l.date, fincode: l.fincode } : null,
+      ship: { weight: it.weight, grossWeight: it.grossWeight, volume: it.volume, dim1: it.dim1, dim2: it.dim2, dim3: it.dim3 },
+    };
   }
   return out;
 }

@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { lastPurchasePrices } from '@/lib/last-purchase-price';
+import type { ShippingItem } from '@/lib/shipping-load';
 
 /** Γραμμή προϋπολογισμού έργου όπως τη βλέπει το UI. */
 export type BudgetLine = {
@@ -18,7 +19,14 @@ export type BudgetLine = {
   createdAt: string;
   /** Τελευταία τιμή αγοράς από τα παραστατικά αγορών του SoftOne (null αν δεν αγοράστηκε ποτέ). */
   lastPurchase: { unitCost: number; date: string; fincode: string } | null;
+  /**
+   * Στοιχεία μεταφοράς του είδους ΤΩΡΑ (όχι στιγμιότυπο): κιλά και κυβικά ανά μονάδα. Ζωντανά,
+   * ώστε μια γραμμή που γράφτηκε πριν συμπληρωθεί το μητρώο να μετρήσει μόλις συμπληρωθεί.
+   */
+  ship: Omit<ShippingItem, 'name' | 'unit'>;
 };
+
+const NO_SHIP = { weight: null, grossWeight: null, volume: null, dim1: null, dim2: null, dim3: null };
 
 export const budgetLineInput = z.object({
   mtrl: z.number().int().positive(),
@@ -38,15 +46,25 @@ const toLine = (r: {
 }): BudgetLine => ({
   id: r.id, mtrl: r.mtrl, code: r.code, name: r.name, isService: r.isService, unit: r.unit,
   qty: r.qty, unitPrice: r.unitPrice, value: r.qty * r.unitPrice, notes: r.notes,
-  createdAt: r.createdAt.toISOString(), lastPurchase: null,
+  createdAt: r.createdAt.toISOString(), lastPurchase: null, ship: NO_SHIP,
 });
 
 export async function listBudget(prjc: number): Promise<BudgetLine[]> {
   const rows = await prisma.projectBudgetLine.findMany({ where: { prjc }, orderBy: { createdAt: 'asc' } });
   const lp = await lastPurchasePrices(rows.map((r) => r.mtrl)).catch(() => new Map());
+  const ships = new Map(
+    (await prisma.softoneItem.findMany({
+      where: { mtrl: { in: [...new Set(rows.map((r) => r.mtrl))] } },
+      select: { mtrl: true, weight: true, grossWeight: true, volume: true, dim1: true, dim2: true, dim3: true },
+    })).map(({ mtrl, ...ship }) => [mtrl, ship]),
+  );
   return rows.map((r) => {
     const l = lp.get(r.mtrl);
-    return { ...toLine(r), lastPurchase: l ? { unitCost: l.unitCost, date: l.date, fincode: l.fincode } : null };
+    return {
+      ...toLine(r),
+      lastPurchase: l ? { unitCost: l.unitCost, date: l.date, fincode: l.fincode } : null,
+      ship: ships.get(r.mtrl) ?? NO_SHIP,
+    };
   });
 }
 
