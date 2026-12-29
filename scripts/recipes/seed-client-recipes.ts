@@ -9,29 +9,43 @@
  */
 import 'dotenv/config';
 import { prisma } from '../../lib/db';
+import { lastPurchasePrices } from '../../lib/last-purchase-price';
 import { createRecipe, deleteRecipe, type RecipeInput } from '../../lib/install-recipes';
 
-// Βοηθητικά υλικά από το μητρώο ειδών (καθρέφτης SoftOne). Τιμές: όπως έχει το μητρώο.
-const GLUE = 221; // ISOMAT ΚΟΛΛΑ ΠΛΑΚΙΔΙΩΝ AK-RAPID FLEX GREY 25KGR
-const GROUT = 179; // ISOMAT MULTIFILL 2-5 (04) 5KG
-const PRIMER100 = 225; // Primer 100 5L
-const BASE = 96; // Microdur Base (20kgr)
-const MEDIUM = 301; // Microdur Medium (20kgr)
-const HYDROPRIMER = 226; // Hydroprimer CL 5L
-const AQUAMAX = 302; // Aquamax - Kit (A+B) (5+1ltr)
-const ISOQUARTZ = 445; // ISOQUARTZ 5 lt
-const INT_CALCE = 423; // INT.A.CALCE GR.FINE 000
-const PITTURA = 269; // PITTURA ALLA CALCE SV (20kgr) col 1004
+/**
+ * Βοηθητικά υλικά από το μητρώο ειδών (καθρέφτης SoftOne).
+ *
+ * ΠΡΟΣΟΧΗ ΣΤΗ ΜΟΝΑΔΑ: η ποσότητα της γραμμής είναι ΠΑΝΤΑ στη μονάδα του είδους, όχι σε αυτήν που
+ * γράφει το χειρόγραφο. Ο πελάτης λέει «1,5 kg αρμόστοκου ανά m²», αλλά το MULTIFILL μετριέται σε
+ * ΤΕΜΑΧΙΑ (σακί 5 kg) — άρα η γραμμή γράφει 0,3 τεμάχια. Το ίδιο και το A calce, που μετριέται σε
+ * ΚΙΛΑ και όχι σε σακιά.
+ */
+const GLUE = 221; // ΚΟΛΛΑ AK-RAPID FLEX GREY 25KGR — Κιλά
+const GROUT = 179; // ISOMAT MULTIFILL 2-5 (04) 5KG — Τεμάχια (σακί 5 kg)
+const GROUT_KG_PER_PIECE = 5;
+const PRIMER100 = 225; // Primer 100 5L — Τεμάχια
+const BASE = 96; // Microdur Base (20kgr) — Τεμάχια(;) · το SoftOne λέει «Τετραγωνικά μέτρα», λάθος
+const MEDIUM = 301; // Microdur Medium (20kgr) — ομοίως
+const HYDROPRIMER = 226; // Hydroprimer CL 5L — Τεμάχια
+const AQUAMAX = 302; // Aquamax - Kit (A+B) — Τεμάχια
+const ISOQUARTZ = 445; // ISOQUARTZ 5 lt — Τεμάχια
+const INT_CALCE = 423; // INT.A.CALCE GR.FINE 000 — ΚΙΛΑ
+const ARGILA = 448; // ΕΠΙΧΡΙΣΜΑ ΑΡΓΙΛΟΥ 20 kg — Τεμάχια
+const PITTURA = 269; // PITTURA ALLA CALCE SV (20kgr) — Τεμάχια
 
-/** Πέτρα/κεραμικό: κόλλα + αρμόστοκος ανά m², όπως τα γράφει ο πελάτης. */
+/** Πέτρα/κεραμικό: κόλλα (Κιλά) + αρμόστοκος (Τεμάχια των 5 kg) ανά m². */
 const laying = (gluekg: number, groutkg: number) => [
-  { mtrl: GLUE, qty: gluekg, basis: 'PER_SQM' as const, coats: 1, packSize: 25, packLabel: 'σακί 25 kg', wastePct: 0, unitPrice: 0, role: 'ADHESIVE' as const, notes: null, setSqm: null },
-  { mtrl: GROUT, qty: groutkg, basis: 'PER_SQM' as const, coats: 1, packSize: 5, packLabel: 'σακί 5 kg', wastePct: 0, unitPrice: 0, role: 'GROUT' as const, notes: null, setSqm: null },
+  { mtrl: GLUE, qty: gluekg, basis: 'PER_SQM' as const, coats: 1, packSize: 25, packLabel: 'σακί 25 kg', wastePct: 0, unitPrice: 0, role: 'ADHESIVE' as const, setSqm: null,
+    notes: `${groutkg > 0 ? '' : ''}Χειρόγραφο: ${gluekg} kg ανά m².` },
+  { mtrl: GROUT, qty: round4(groutkg / GROUT_KG_PER_PIECE), basis: 'PER_SQM' as const, coats: 1, packSize: 1, packLabel: 'σακί 5 kg', wastePct: 0, unitPrice: 0, role: 'GROUT' as const, setSqm: null,
+    notes: `Χειρόγραφο: ${groutkg} kg ανά m². Το είδος μετριέται σε σακιά των ${GROUT_KG_PER_PIECE} kg.` },
 ];
 
+const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
+
 /** Γραμμή κλειστού σετ: `qty` μονάδες ανά σετ που καλύπτει `setSqm` m². */
-const set = (mtrl: number, qty: number, setSqm: number, role: RecipeInput['lines'][number]['role'], packLabel: string) =>
-  ({ mtrl, qty, basis: 'PER_SET' as const, setSqm, coats: 1, packSize: 1, packLabel, wastePct: 0, unitPrice: 0, role, notes: null });
+const set = (mtrl: number, qty: number, setSqm: number, role: RecipeInput['lines'][number]['role'], packLabel: string, notes: string | null = null) =>
+  ({ mtrl, qty, basis: 'PER_SET' as const, setSqm, coats: 1, packSize: 1, packLabel, wastePct: 0, unitPrice: 0, role, notes });
 
 const RECIPES: RecipeInput[] = [
   // ── Πέτρα ────────────────────────────────────────────────────────────────
@@ -43,10 +57,10 @@ const RECIPES: RecipeInput[] = [
     lines: laying(9, 1.5), components: [],
   },
   {
-    name: 'Saint Geory — φυσική πέτρα 40×50 × ελεύθερο', kind: 'STONE', mtrl: null,
-    format: '40×50 cm × ελεύθερο, πάχος 1,8 cm', jointMinMm: 6, jointMaxMm: 7.5,
+    name: 'Saint Geory — φυσική πέτρα 40/50 × ελεύθερα μήκη', kind: 'STONE', mtrl: 660,
+    format: '40 και 50 cm × ελεύθερα μήκη, πάχος 1,8 cm', jointMinMm: 6, jointMaxMm: 7.5,
     materialPrice: 0, wastePct: 10, laborCostPerSqm: 4, laborMtrl: null, sqmPerPack: null, packLabel: null,
-    description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,5 kg/m². Θέλει και προστασία — 5,5 €/m² υλικά ανά χέρι συν 4 €/m² εργασία, που μπαίνουν εδώ ως εργατικά. Το είδος λείπει από το μητρώο.',
+    description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,5 kg/m². Θέλει και προστασία — 5,5 €/m² υλικά ανά χέρι συν 4 €/m² εργασία, που μπαίνουν εδώ ως εργατικά. Δέθηκε με το «ΦΥΣΙΚΗ ΠΕΤΡΑ ST. GEORGE» του μητρώου.',
     lines: laying(9, 1.5), components: [],
   },
   {
@@ -131,10 +145,22 @@ const RECIPES: RecipeInput[] = [
     name: 'Intonachino a calce — σετ 150 m²', kind: 'CEMENT_MORTAR', mtrl: null,
     format: null, jointMinMm: null, jointMaxMm: null,
     materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
-    description: 'Κλειστό σετ του πελάτη για 150 m²: 15 σακιά A calce των 20 kg (2,0 kg/m²) και 1 Isoquartz. Στο χαρτί το Isoquartz είναι 15 kg — το μητρώο έχει μόνο δοχείο 5 L.',
+    description: 'Κλειστό σετ του πελάτη για 150 m²: 15 σακιά A calce των 20 kg = 300 kg (2,0 kg/m²) και 1 Isoquartz. Στο χαρτί το Isoquartz είναι 15 kg — το μητρώο έχει μόνο δοχείο 5 L.',
     lines: [
-      set(INT_CALCE, 15, 150, 'OTHER', 'σακί 20 kg'),
+      // Το INT.A.CALCE μετριέται σε ΚΙΛΑ: 15 σακιά × 20 kg = 300 kg ανά σετ.
+      set(INT_CALCE, 300, 150, 'OTHER', 'σακί 20 kg', 'Χειρόγραφο: 15 σακιά των 20 kg ανά 150 m². Το είδος μετριέται σε κιλά.'),
       set(ISOQUARTZ, 1, 150, 'PRIMER', 'δοχείο 5 L'),
+    ],
+    components: [],
+  },
+  {
+    name: 'Argila — σετ 150 m²', kind: 'CEMENT_MORTAR', mtrl: null,
+    format: null, jointMinMm: null, jointMaxMm: null,
+    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    description: 'Κλειστό σετ του πελάτη για 150 m²: 15 σακιά Fine των 25 kg (2,5 kg/m²) και 10 Isoquartz των 15 kg. Το μητρώο έχει «ΕΠΙΧΡΙΣΜΑ ΑΡΓΙΛΟΥ 20 kg» και Isoquartz σε δοχείο 5 L — επιβεβαιώστε τις συσκευασίες.',
+    lines: [
+      set(ARGILA, 15, 150, 'OTHER', 'σακί 20 kg', 'Χειρόγραφο: 15 σακιά Fine των 25 kg ανά 150 m².'),
+      set(ISOQUARTZ, 10, 150, 'PRIMER', 'δοχείο 5 L', 'Χειρόγραφο: 10 Isoquartz των 15 kg ανά 150 m².'),
     ],
     components: [],
   },
@@ -151,6 +177,29 @@ const RECIPES: RecipeInput[] = [
   },
 ];
 
+/**
+ * Οι τιμές δεν γράφονται στο χέρι: έρχονται από την ΤΕΛΕΥΤΑΙΑ ΑΓΟΡΑ κάθε είδους, όπως κάνει και η
+ * φόρμα. Όπου δεν υπάρχει αγορά, η τιμή μένει 0 και ο χρήστης τη συμπληρώνει.
+ */
+async function withLastPurchasePrices(recipes: RecipeInput[]): Promise<{ priced: RecipeInput[]; report: string[] }> {
+  const mtrls = [...new Set(recipes.flatMap((r) => [...(r.mtrl ? [r.mtrl] : []), ...r.lines.map((l) => l.mtrl)]))];
+  const lp = await lastPurchasePrices(mtrls);
+  const report: string[] = [];
+  const seen = new Set<number>();
+  const price = (mtrl: number) => {
+    const l = lp.get(mtrl);
+    if (l && !seen.has(mtrl)) { seen.add(mtrl); report.push(`  ${String(mtrl).padEnd(4)} ${l.unitCost.toFixed(4)} € · ${l.fincode} · ${l.date}`); }
+    else if (!l && !seen.has(mtrl)) { seen.add(mtrl); report.push(`  ${String(mtrl).padEnd(4)} — καμία αγορά, τιμή 0`); }
+    return l ? Math.round(l.unitCost * 1e4) / 1e4 : 0;
+  };
+  const priced = recipes.map((r) => ({
+    ...r,
+    materialPrice: r.materialPrice || (r.mtrl ? price(r.mtrl) : 0),
+    lines: r.lines.map((l) => ({ ...l, unitPrice: l.unitPrice || price(l.mtrl) })),
+  }));
+  return { priced, report };
+}
+
 async function main() {
   const apply = process.argv.includes('--apply');
   const old = await prisma.installRecipe.findMany({
@@ -162,8 +211,12 @@ async function main() {
   console.log(`Υπάρχουσες συνταγές: ${old.length}`);
   for (const r of old) console.log(`  − [${r.kind}] ${r.name}${r._count.usedIn ? ` (σε χρήση ως στάδιο σε ${r._count.usedIn})` : ''}`);
   console.log(`Γραμμές προϋπολογισμού από συνταγή (δεν θίγονται): ${budgetLines}`);
-  console.log(`\nΝέες συνταγές του πελάτη: ${RECIPES.length}`);
-  for (const r of RECIPES) console.log(`  + [${r.kind}] ${r.name} — ${r.lines.length} υλικά${r.mtrl ? '' : ' (γενική: λείπει το κύριο υλικό)'}`);
+  const { priced, report } = await withLastPurchasePrices(RECIPES);
+  console.log('\nΤιμές από την τελευταία αγορά:');
+  for (const line of report) console.log(line);
+
+  console.log(`\nΝέες συνταγές του πελάτη: ${priced.length}`);
+  for (const r of priced) console.log(`  + [${r.kind}] ${r.name} — ${r.lines.length} υλικά${r.mtrl ? '' : ' (γενική: λείπει το κύριο υλικό)'}`);
 
   if (!apply) {
     console.log('\nΔοκιμή μόνο. Ξανατρέξτε με --apply για να γραφτούν.');
@@ -172,11 +225,11 @@ async function main() {
 
   for (const r of old) await deleteRecipe(r.id);
   console.log(`\nΔιαγράφηκαν ${old.length} συνταγές.`);
-  for (const r of RECIPES) {
+  for (const r of priced) {
     const created = await createRecipe(r, null);
     console.log(`  ✓ ${created.name} (${created.id})`);
   }
-  console.log(`Γράφτηκαν ${RECIPES.length} συνταγές.`);
+  console.log(`Γράφτηκαν ${priced.length} συνταγές.`);
 }
 
 main()
