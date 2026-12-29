@@ -338,8 +338,8 @@ function ItemsBulkActions({ rows, allRows, variant, clear, onDone }: {
 }
 
 /** Τα στοιχεία μεταφοράς μιας γραμμής, στη μορφή που θέλει ο υπολογισμός φορτίου. */
-const shipOf = (r: { name: string; unit1?: string | null; weight?: number | null; grossWeight?: number | null; volume?: number | null; dim1?: number | null; dim2?: number | null; dim3?: number | null }): ShippingItem => ({
-  name: r.name, unit: r.unit1 ?? null,
+const shipOf = (r: { name: string; unitName?: string | null; weight?: number | null; grossWeight?: number | null; volume?: number | null; dim1?: number | null; dim2?: number | null; dim3?: number | null }): ShippingItem => ({
+  name: r.name, unit: r.unitName ?? null,
   weight: r.weight ?? null, grossWeight: r.grossWeight ?? null, volume: r.volume ?? null,
   dim1: r.dim1 ?? null, dim2: r.dim2 ?? null, dim3: r.dim3 ?? null,
 });

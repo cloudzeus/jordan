@@ -29,6 +29,15 @@ export async function loadItemRows(kind: 'products' | 'services') {
       : []).map((t) => [t.trdr, t.name]),
   );
 
+  // Όνομα μονάδας (MTRUNIT): το `unit1` του καθρέφτη είναι ΚΩΔΙΚΟΣ. Χωρίς τη μετάφραση, το UI δεν
+  // μπορεί να καταλάβει ότι ένα είδος μετριέται με το κιλό ή με το λίτρο.
+  const unitCodes = [...new Set(items.map((i) => i.unit1).filter((u): u is string => !!u))];
+  const unitName = new Map(
+    (unitCodes.length
+      ? await prisma.softoneLookup.findMany({ where: { kind: 'MTRUNIT', code: { in: unitCodes } }, select: { code: true, name: true } })
+      : []).map((u) => [u.code, u.name]),
+  );
+
   const groupOf = new Map(groupRows.map((g) => [g.mtrl, g.group ? {
     key: g.group.key, name: g.group.name, path: [g.group.parent?.name, g.group.name].filter(Boolean).join(' › '),
     status: g.status, review: g.needsReview,
@@ -36,7 +45,7 @@ export async function loadItemRows(kind: 'products' | 'services') {
   return items.map((i) => {
     const lb = lastBuy.get(i.mtrl);
     return {
-      ...i, thumbUrl: thumbs.get(i.mtrl) ?? null, stock: stock ? stock.get(i.mtrl) ?? {} : undefined, group: groupOf.get(i.mtrl) ?? null,
+      ...i, unitName: i.unit1 ? unitName.get(i.unit1) ?? null : null, thumbUrl: thumbs.get(i.mtrl) ?? null, stock: stock ? stock.get(i.mtrl) ?? {} : undefined, group: groupOf.get(i.mtrl) ?? null,
       lastBuy: lb
         ? { cost: lb.unitCost, date: lb.date, fincode: lb.fincode, supplier: (lb.trdr != null ? supplierName.get(lb.trdr) : null) ?? null }
         : null,
