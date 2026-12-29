@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Συνταγές τοποθέτησης — συμπληρωματικές ερωτήσεις</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 16mm 16mm; }
+  * { box-sizing: border-box; }
+  /* Χωρίς αυτό ο renderer πετάει τα φόντα στην εκτύπωση και οι λευκοί αριθμοί στους
+     μαύρους κύκλους γίνονται αόρατοι. */
+  html, body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  html { font-size: 10.5pt; }
+  body {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: #18181B; line-height: 1.5; margin: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 4pt; letter-spacing: -0.3pt; }
+  .sub { color: #52525B; font-size: 10pt; margin: 0 0 4pt; }
+  .meta { color: #71717A; font-size: 8.5pt; margin: 0 0 16pt; }
+  h2 {
+    font-size: 13pt; margin: 20pt 0 8pt; padding-bottom: 4pt;
+    border-bottom: 1.5pt solid #18181B; letter-spacing: -0.2pt;
+  }
+  p { margin: 0 0 7pt; }
+  ul { margin: 0 0 8pt; padding-left: 15pt; }
+  li { margin-bottom: 3pt; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9pt; }
+  th {
+    text-align: left; font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.4pt;
+    color: #52525B; border-bottom: 1pt solid #A1A1AA; padding: 4pt 6pt 3pt 0; font-weight: 600;
+  }
+  td { padding: 4pt 6pt 4pt 0; border-bottom: 0.5pt solid #E4E4E7; vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lead { font-size: 10.5pt; background: #F4F4F5; padding: 9pt 11pt; margin: 0 0 6pt; border-radius: 2pt; }
+  .how { font-size: 9pt; color: #52525B; margin: 0 0 14pt; }
+
+  /* Μία ερώτηση = ένα μπλοκ που δεν σπάει στη μέση της σελίδας. */
+  .q { margin: 0 0 11pt; page-break-inside: avoid; }
+  .q .head { display: flex; gap: 7pt; align-items: baseline; }
+  .q .n {
+    flex: none; display: inline-block; min-width: 17pt; height: 17pt; line-height: 17pt;
+    text-align: center; background: #18181B; color: #fff; border-radius: 50%;
+    font-size: 8.5pt; font-weight: 700;
+  }
+  .q.block .n { background: #BE123C; }
+  .q .t { font-size: 10.5pt; font-weight: 700; }
+  .q .ctx { font-size: 9pt; color: #3F3F46; margin: 3pt 0 0 24pt; }
+  .q .ask { font-size: 9.5pt; margin: 4pt 0 0 24pt; padding-left: 7pt; border-left: 2.5pt solid #0369A1; }
+  .q .ask b { color: #0C4A6E; }
+  .answer {
+    margin: 6pt 0 0 24pt; border: 0.75pt solid #D4D4D8; border-radius: 2pt;
+    padding: 5pt 8pt 14pt; font-size: 7.5pt; text-transform: uppercase;
+    letter-spacing: 0.4pt; color: #A1A1AA;
+  }
+  .legend { font-size: 8.5pt; color: #52525B; margin: 0 0 14pt; }
+  .legend .dot { display: inline-block; width: 8pt; height: 8pt; border-radius: 50%; background: #BE123C; margin-right: 4pt; vertical-align: -0.5pt; }
+  .close { margin-top: 18pt; background: #F0F9FF; border-left: 2.5pt solid #0369A1; padding: 8pt 11pt; font-size: 9.5pt; }
+  h2 { page-break-after: avoid; }
+  table { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Συνταγές τοποθέτησης — συμπληρωματικές ερωτήσεις</h1>
+<p class="sub">Όσα προέκυψαν αφού στείλαμε το πρώτο ερωτηματολόγιο</p>
+<p class="meta">29 Δεκεμβρίου 2026 · 6 ερωτήσεις</p>
+
+<p class="lead">
+  Καταχωρίσαμε τις συνταγές και δέσαμε τα υλικά με το μητρώο ειδών σας. Δουλεύοντας πάνω στα
+  πραγματικά στοιχεία προέκυψαν <b>έξι ακόμη σημεία</b>. Οι τρεις πρώτες αφορούν τις ποσότητες και
+  το κόστος· οι τρεις τελευταίες χρειάζονται για να ζητάμε προσφορές από μεταφορικές.
+</p>
+<p class="how">Απαντήστε με τον αριθμό της ερώτησης. Αυτό το φύλλο είναι ανεξάρτητο από το πρώτο.</p>
+<p class="legend"><span class="dot"></span> Η πρώτη μας εμποδίζει να βγάλουμε σωστό κόστος τσιμεντοκονίας.</p>
+
+<h2>Α. Ποσότητες και κόστος</h2>
+
+<div class="q block">
+  <div class="head"><span class="n">1</span><span class="t">Microdur Base και Medium — πόσα m² βγάζει ένα σακί;</span></div>
+  <p class="ctx">Στο μητρώο είναι καταχωρημένα με μονάδα «Τετραγωνικά μέτρα», αλλά η τελευταία αγορά (71,78 € το Base, 79,00 € το Medium) δείχνει τιμή σακιού, όχι τιμή τετραγωνικού. Όσο δεν το ξέρουμε, κάθε συνταγή τσιμεντοκονίας βγάζει λάθος κόστος.</p>
+  <p class="ask"><b>Πόσων κιλών είναι το σακί, πόσα kg/m² ανά χέρι και πόσα χέρια;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">2</span><span class="t">Κόλλα — πόσα κιλά σε ποιο υλικό;</span></div>
+  <p class="ctx">Τα χειρόγραφα γράφουν 10 kg/m² στο Cotto. Τα φύλλα των κατασκευαστών δίνουν 3–5 kg/m² με απλή οδοντωτή σπάτουλα σε εσωτερικό δάπεδο και 9–13,5 kg/m² με διπλή επάλειψη σε μεγάλα φορμά ή σε εξωτερικό χώρο. Μας είπατε ότι εξαρτάται από το υλικό.</p>
+  <p class="ask"><b>Συμπληρώστε kg/m²:</b> Cotto ____ · Φυσική πέτρα ____ · Μεγάλα φορμά (100×60) ____ · Εξωτερικός χώρος ____</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">3</span><span class="t">Δύο ονόματα που ταιριάξαμε μόνοι μας</span></div>
+  <p class="ctx">Τα δέσαμε με βάση το όνομα και θέλουμε επιβεβαίωση πριν κλειδώσουν οι συνταγές.</p>
+  <p class="ask"><b>Το «Saint Geory» των χειρογράφων είναι η ΦΥΣΙΚΗ ΠΕΤΡΑ ST. GEORGE 40&amp;50cm;</b> Και το <b>«Argila» είναι το ΕΠΙΧΡΙΣΜΑ ΑΡΓΙΛΟΥ 20 kg;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<h2>Β. Μεταφορικά</h2>
+
+<p class="how">Για προσφορά από μεταφορική χρειάζονται δύο αριθμοί ανά παραγγελία: πόσα κιλά και πόσα κυβικά. Από τα 412 είδη του μητρώου, σήμερα <b>μόνο 2</b> έχουν κάτι συμπληρωμένο.</p>
+
+<div class="q">
+  <div class="head"><span class="n">4</span><span class="t">Κιλά ανά m² και πάχος των κύριων υλικών</span></div>
+  <p class="ctx">Με αυτά τα δύο βγαίνουν και τα κιλά και τα κυβικά· τα υπόλοιπα τα υπολογίζει το σύστημα. Τα κιλά ανά m² τα γράφουν τα φύλλα των προμηθευτών.</p>
+  <table>
+    <thead>
+      <tr><th>Υλικό</th><th class="num">kg ανά m²</th><th class="num">Πάχος (mm)</th><th class="num">m² ανά παλέτα</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Cotto χειροποίητο 12,5×25</td><td class="num">&nbsp;</td><td class="num">25</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Cotto χειροποίητο 15×30</td><td class="num">&nbsp;</td><td class="num">25</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Bastide 40/50 × ελεύθερα μήκη</td><td class="num">&nbsp;</td><td class="num">18 ή 20;</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Cardo 100×60</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Cardo opus (βυζαντινή πλέξη)</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Monastero 60×90</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Monastero opus</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td></tr>
+      <tr><td>Old wood 40/50</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td></tr>
+      <tr><td>St. George 40/50</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td><td class="num">&nbsp;</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">5</span><span class="t">Μικτό βάρος των αναλώσιμων</span></div>
+  <p class="ctx">Το καθαρό το ξέρουμε από το όνομα (σακί 25 kg, δοχείο 5 kg). Θέλουμε το μικτό, όπως ταξιδεύει — με το σακί, το χαρτόνι και την παλέτα.</p>
+  <p class="ask"><b>Κόλλα AK-RAPID FLEX 25 kg</b> ____ · <b>MULTIFILL 5 kg</b> ____ · <b>Microdur Base</b> ____ · <b>Microdur Medium</b> ____ · <b>Άργιλος 20 kg</b> ____ · <b>INT.A.CALCE</b> ____</p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<div class="q">
+  <div class="head"><span class="n">6</span><span class="t">Σακιά ανά παλέτα</span></div>
+  <p class="ctx">Για να ξέρουμε πόσες παλέτες φεύγουν και τι ζυγίζει η κάθε μία.</p>
+  <p class="ask"><b>Πόσα σακιά μπαίνουν σε μία παλέτα, και πόσο ζυγίζει γεμάτη;</b></p>
+  <div class="answer">Απάντηση</div>
+</div>
+
+<p class="close">
+  Με αυτές τις έξι απαντήσεις κλειδώνουν οι συνταγές: ποσότητες με τη φύρα, ακέραιες συσκευασίες,
+  κόστος, τιμή πώλησης και φορτίο για τα μεταφορικά.
+</p>
+
+</body>
+</html>
