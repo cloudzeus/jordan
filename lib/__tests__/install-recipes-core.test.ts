@@ -243,3 +243,54 @@ describe('συσκευασίες που δεν σπάνε', () => {
     expect(minOrderSqm({ sqmPerPack: null, lines: [{ basis: 'PER_SQM' }] })).toBe(0);
   });
 });
+
+describe('εξήγηση του υπολογισμού', () => {
+  const base = { materialPrice: 10, wastePct: 10, laborCostPerSqm: 0, mtrlName: 'Πέτρα', sqmPerPack: null, packLabel: null };
+
+  it('το κύριο υλικό εξηγεί τη φύρα και, στους μικρούς χώρους, γιατί ανέβηκε', () => {
+    const big = recipeForArea({ ...base, lines: [] }, 100).rows[0].steps;
+    expect(big.join(' | ')).toContain('10% φύρα');
+    expect(big.join(' | ')).not.toContain('μικρή επιφάνεια');
+    const small = recipeForArea({ ...base, lines: [] }, 4).rows[0].steps;
+    expect(small.join(' | ')).toContain('20% φύρα'); // 10 της συνταγής + 10 του μικρού χώρου
+    expect(small.join(' | ')).toContain('μικρή επιφάνεια');
+  });
+
+  it('το σετ εξηγείται από την κλειστή συσκευασία προς το m²', () => {
+    const steps = recipeForArea({
+      ...base, wastePct: 0,
+      lines: [{ name: 'Base 20 kg', unit: 'σακί', qtyPerSqm: 0.05, qty: 2, basis: 'PER_SET', setSqm: 40, coats: 1, wastePct: 0, unitPrice: 0 }],
+    }, 40).rows[1].steps;
+    expect(steps[0]).toBe('2 σακί ανά σετ που καλύπτει 40 m² → 0,05 σακί ανά m²');
+    expect(steps[1]).toBe('0,05 σακί ανά m² × 40 m² = 2 σακί');
+  });
+
+  it('η απόδοση και τα χέρια γίνονται ποσότητα ανά m²', () => {
+    const steps = recipeForArea({
+      ...base, wastePct: 0,
+      lines: [{ name: 'W68', unit: 'L', qtyPerSqm: 2 / 7.5, qty: 7.5, basis: 'YIELD', setSqm: null, coats: 2, wastePct: 0, unitPrice: 0 }],
+    }, 10).rows[1].steps;
+    expect(steps[0]).toContain('7,5 m² ανά μονάδα × 2 χέρια');
+  });
+
+  it('η συσκευασία που δεν σπάει εξηγεί και το υπόλοιπο', () => {
+    const steps = recipeForArea({
+      ...base, wastePct: 0,
+      lines: [{ name: 'Κόλλα', unit: 'kg', qtyPerSqm: 9, qty: 9, basis: 'PER_SQM', setSqm: null, coats: 1, wastePct: 0, unitPrice: 0, packSize: 25, packLabel: 'σακί 25 kg' }],
+    }, 10).rows[1].steps;
+    expect(steps.at(-1)).toBe('90 kg ÷ σακί 25 kg → 4 × σακί 25 kg = 100 kg (περισσεύουν 10 kg)');
+  });
+
+  it('κάθε βήμα είναι μία γραμμή κειμένου, χωρίς κενά', () => {
+    const rows = recipeForArea({
+      ...base,
+      lines: [{ name: 'Κόλλα', unit: 'kg', qtyPerSqm: 9, qty: 9, basis: 'PER_SQM', setSqm: null, coats: 1, wastePct: 5, unitPrice: 1 }],
+    }, 24.5).rows;
+    for (const r of rows) {
+      for (const t of r.steps) {
+        expect(t.trim()).toBe(t);
+        expect(t.length).toBeGreaterThan(5);
+      }
+    }
+  });
+});

@@ -35,6 +35,8 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
   projectLabel: string;
 }) {
   const [recipes, setRecipes] = React.useState<RecipeView[] | null>(null);
+  // Τα βήματα του υπολογισμού, κλειστά — ο χρήστης τα ανοίγει όταν θέλει να δει πώς βγήκε η ποσότητα.
+  const [showSteps, setShowSteps] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [recipeId, setRecipeId] = React.useState('');
   const [sqm, setSqm] = React.useState('');
@@ -179,10 +181,16 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
                       </thead>
                       <tbody className="divide-y divide-border">
                         {rows.map((r) => (
-                          <tr key={r.key}>
+                          <React.Fragment key={r.key}>
+                          <tr>
                             <td className="max-w-0 px-2.5 py-1.5">
                               <span className="block truncate" title={r.name}>{r.name}</span>
                               {mtrlOf(r.key) != null && <span className="mt-0.5 block"><StockBadge need={stock.byMtrl.get(mtrlOf(r.key)!)} /></span>}
+                              {showSteps && 'steps' in r && r.steps.length > 0 && (
+                                <ol className="mt-1 space-y-0.5 border-l-2 border-sky-500/40 pl-2 text-(length:--fs-10) text-muted-foreground">
+                                  {r.steps.map((t, i) => <li key={i}>{i + 1}. {t}</li>)}
+                                </ol>
+                              )}
                             </td>
                             <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
                               {qtyFmt.format(orderQty(r))}{r.unit ? ` ${r.unit}` : ''}
@@ -192,6 +200,7 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
                             </td>
                             <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">{eur.format(r.cost)}</td>
                           </tr>
+                          </React.Fragment>
                         ))}
                       </tbody>
                       <tfoot>
@@ -201,6 +210,16 @@ export function ApplyRecipeDialog({ open, onOpenChange, prjc, projectLabel }: {
                   </div>
                 )}
                 {recipe && !recipe.mtrl && <p className="text-(length:--fs-11) text-muted-foreground">Γενική συνταγή: το κύριο υλικό δεν μπαίνει — προσθέστε το χωριστά με «Προσθήκη υλικού».</p>}
+                {rows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSteps((v) => !v)}
+                    className="inline-flex w-fit items-center gap-1.5 rounded-md border border-border px-2 py-1 text-(length:--fs-11) text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                    aria-expanded={showSteps}
+                  >
+                    {showSteps ? 'Κρύψε τα βήματα' : 'Πώς βγήκε κάθε ποσότητα'}
+                  </button>
+                )}
                 {recipe && <p className="text-(length:--fs-11) text-muted-foreground">Οι ποσότητες περιλαμβάνουν τη φύρα — μεγαλύτερη στους μικρούς χώρους — και στρογγυλοποιούνται σε ακέραιες συσκευασίες. Κάθε γραμμή σημειώνεται «Συνταγή … · m²» και αφαιρείται όπως κάθε γραμμή προϋπολογισμού.</p>}
               </>
             )}

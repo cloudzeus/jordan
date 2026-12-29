@@ -155,6 +155,11 @@ export type RecipeLineCalcInput = {
   /** Περιεχόμενο μίας συσκευασίας στη μονάδα του είδους (σακί 25 kg, δοχείο 5 L) — για ακέραιες παραγγελίες. */
   packSize?: number | null;
   packLabel?: string | null;
+  /** Ο αριθμός όπως γράφτηκε στη συνταγή — μόνο για να εξηγηθεί ο υπολογισμός (βλ. `qtySteps`). */
+  qty?: number;
+  basis?: QtyBasis;
+  setSqm?: number | null;
+  coats?: number | null;
 };
 export type RecipeCalcInput = {
   materialPrice: number;
@@ -221,7 +226,61 @@ export type RecipeQuantity = {
   /** Τι παραγγέλνεις πραγματικά, όταν το υλικό έρχεται σε κλειστή συσκευασία. */
   pack: PackPlan | null;
   packLabel: string | null;
+  /** Ο υπολογισμός σε απλά ελληνικά, ένα βήμα τη φορά — αυτό που διαβάζει ο χρήστης. */
+  steps: string[];
 };
+
+/** Αριθμός σε ελληνική μορφή για κείμενο (με διαχωριστικό χιλιάδων). */
+const n = (v: number, digits = 2) => v.toLocaleString('el-GR', { maximumFractionDigits: digits });
+const unitOf = (u: string | null) => (u ? ` ${u}` : '');
+
+/**
+ * Πώς βγήκε η ποσότητα μιας γραμμής, βήμα-βήμα. Χτίζεται από τους ΙΔΙΟΥΣ αριθμούς που γράφει το
+ * `recipeForArea`, ώστε η εξήγηση να μην μπορεί να ξεφύγει από τον υπολογισμό.
+ */
+function qtySteps(o: {
+  area: number;
+  unit: string | null;
+  /** Ποσότητα ανά m², και πώς γράφτηκε (λείπει στο κύριο υλικό: εκεί είναι 1 m² ανά m²). */
+  perSqm: number;
+  written?: { qty: number; basis: QtyBasis; setSqm?: number | null; coats?: number } | null;
+  wastePct: number;
+  wasteNote?: string | null;
+  net: number;
+  pack: PackPlan | null;
+  packLabel: string | null;
+}): string[] {
+  const steps: string[] = [];
+  const u = unitOf(o.unit);
+  const w = o.written;
+  // Βήμα 1 — από αυτό που έγραψε ο χρήστης στην ποσότητα ανά m².
+  if (w && w.basis === 'PER_SET' && (w.setSqm ?? 0) > 0) {
+    steps.push(`${n(w.qty, 3)}${u} ανά σετ που καλύπτει ${n(w.setSqm!)} m² → ${n(o.perSqm, 4)}${u} ανά m²`);
+  } else if (w && w.basis === 'YIELD' && w.qty > 0) {
+    const coats = coatsOf(w.coats);
+    steps.push(`${n(w.qty, 3)} m² ανά μονάδα${coats > 1 ? ` × ${coats} χέρια` : ''} → ${n(o.perSqm, 4)}${u} ανά m²`);
+  } else if (w && coatsOf(w.coats) > 1) {
+    steps.push(`${n(w.qty, 3)}${u} ανά m² × ${coatsOf(w.coats)} χέρια = ${n(o.perSqm, 4)}${u} ανά m²`);
+  }
+  // Βήμα 2 — επί τα τετραγωνικά.
+  const gross = o.area * o.perSqm;
+  if (w) steps.push(`${n(o.perSqm, 4)}${u} ανά m² × ${n(o.area, 3)} m² = ${n(gross, 3)}${u}`);
+  // Βήμα 3 — φύρα.
+  if (o.wastePct > 0) {
+    steps.push(`${n(gross, 3)}${u} + ${n(o.wastePct, 2)}% φύρα = ${n(o.net, 3)}${u}${o.wasteNote ? ` — ${o.wasteNote}` : ''}`);
+  } else if (!w) {
+    steps.push(`${n(o.area, 3)} m² χωρίς φύρα = ${n(o.net, 3)}${u}`);
+  }
+  // Βήμα 4 — ακέραιες συσκευασίες.
+  if (o.pack) {
+    const label = o.packLabel || 'συσκευασία';
+    steps.push(
+      `${n(o.net, 3)}${u} ÷ ${label} → ${n(o.pack.packs, 0)} × ${label} = ${n(o.pack.ordered, 3)}${u}` +
+      (o.pack.leftover > 0 ? ` (περισσεύουν ${n(o.pack.leftover, 3)}${u})` : ''),
+    );
+  }
+  return steps;
+}
 
 /**
  * Ποσότητες και κόστος για συγκεκριμένα τετραγωνικά: πόσο κύριο υλικό (m², με φύρα), πόσα από
@@ -234,16 +293,28 @@ export function recipeForArea(
   const area = Number.isFinite(sqm) && sqm > 0 ? sqm : 0;
   const rows: RecipeQuantity[] = [];
   // Το κύριο υλικό κόβεται: όσο μικρότερη η επιφάνεια, τόσο μεγαλύτερο το ποσοστό στα κομμένα.
-  const mainQty = round(area * wasteFactor(effectiveWastePct(r.wastePct, area)), 3);
+  const mainWaste = effectiveWastePct(r.wastePct, area);
+  const mainAdd = areaWasteAddPct(area);
+  const mainQty = round(area * wasteFactor(mainWaste), 3);
+  const mainPack = packsFor(mainQty, r.sqmPerPack);
   rows.push({
     key: 'main', name: r.mtrlName || 'Κύριο υλικό', unit: 'm²', qty: mainQty, cost: round(mainQty * r.materialPrice, 2),
-    pack: packsFor(mainQty, r.sqmPerPack), packLabel: r.packLabel ?? null,
+    pack: mainPack, packLabel: r.packLabel ?? null,
+    steps: qtySteps({
+      area, unit: 'm²', perSqm: 1, written: null, wastePct: mainWaste, net: mainQty, pack: mainPack, packLabel: r.packLabel ?? null,
+      wasteNote: mainAdd > 0 ? `${n(r.wastePct, 2)}% της συνταγής και +${n(mainAdd, 2)}% επειδή τα ${n(area, 3)} m² είναι μικρή επιφάνεια` : null,
+    }),
   });
   r.lines.forEach((l, i) => {
     const qty = round(area * l.qtyPerSqm * wasteFactor(l.wastePct), 3);
+    const pack = packsFor(qty, l.packSize);
     rows.push({
       key: `l${i}`, name: l.name, unit: l.unit, qty, cost: round(qty * l.unitPrice, 2),
-      pack: packsFor(qty, l.packSize), packLabel: l.packLabel ?? null,
+      pack, packLabel: l.packLabel ?? null,
+      steps: qtySteps({
+        area, unit: l.unit, perSqm: l.qtyPerSqm, wastePct: l.wastePct, net: qty, pack, packLabel: l.packLabel ?? null,
+        written: { qty: l.qty ?? l.qtyPerSqm, basis: l.basis ?? 'PER_SQM', setSqm: l.setSqm, coats: l.coats ?? 1 },
+      }),
     });
   });
   const labor = round(area * r.laborCostPerSqm, 2);

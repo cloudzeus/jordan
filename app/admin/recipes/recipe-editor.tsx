@@ -113,6 +113,8 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
   const [mode, setMode] = React.useState<'simple' | 'composite'>(initial?.components.length ? 'composite' : 'simple');
   const [stages, setStages] = React.useState<Stage[]>(() => (initial?.components ?? []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, cost: c.cost })));
   const [touched, setTouched] = React.useState(false);
+  // «Πώς βγήκε»: τα βήματα του υπολογισμού κάτω από κάθε γραμμή — κλειστά, για να μένει πυκνή η σύνοψη.
+  const [showSteps, setShowSteps] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
@@ -223,6 +225,8 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
   const calcLines = parsedLines.map((x) => ({
     name: x.l.name, unit: x.l.unit, qtyPerSqm: safe(x.perSqm), wastePct: safe(x.w), unitPrice: safe(x.p),
     packSize: safe(x.packSize) || null, packLabel: x.l.packLabel.trim() || null,
+    // Ο αριθμός όπως τον έγραψε ο χρήστης — για να εξηγηθεί ο υπολογισμός στη Σύνοψη.
+    qty: safe(x.qty), basis: x.l.basis, setSqm: x.setSqm, coats: x.coats,
   }));
   const packN = safe(optNum(sqmPerPack));
   const calc = {
@@ -734,7 +738,8 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                   </thead>
                   <tbody className="divide-y divide-border">
                     {forArea.rows.map((r) => (
-                      <tr key={r.key}>
+                      <React.Fragment key={r.key}>
+                      <tr>
                         <td className="max-w-0 truncate py-1 pr-2" title={r.name}>{r.name}</td>
                         <td className="whitespace-nowrap py-1 text-right tabular-nums">{num(r.qty)}{r.unit ? ` ${r.unit}` : ''}</td>
                         <td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">
@@ -747,6 +752,21 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                         </td>
                         <td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">{eur.format(r.cost)}</td>
                       </tr>
+                      {showSteps && r.steps.length > 0 && (
+                        <tr>
+                          <td colSpan={4} className="pb-2 pl-3">
+                            <ol className="space-y-0.5 border-l-2 border-sky-500/40 pl-2.5 text-(length:--fs-11) text-muted-foreground">
+                              {r.steps.map((t, i) => (
+                                <li key={i} className="flex gap-1.5">
+                                  <span className="tabular-nums text-sky-700 dark:text-sky-400">{i + 1}.</span>
+                                  <span>{t}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     ))}
                     <tr><td className="py-1 pr-2">Εργατικά</td><td /><td /><td className="whitespace-nowrap py-1 pl-2 text-right tabular-nums">{eur.format(forArea.labor)}</td></tr>
                   </tbody>
@@ -754,6 +774,17 @@ export function RecipeEditor({ initial, templates = [], readOnly = false }: { in
                     <tr className="border-t border-border font-semibold"><td className="pt-1.5">Σύνολο</td><td /><td /><td className="whitespace-nowrap pt-1.5 text-right tabular-nums">{eur.format(forArea.total)}</td></tr>
                   </tfoot>
                 </table>
+                )}
+                {mode !== 'composite' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSteps((v) => !v)}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-(length:--fs-11) text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                    aria-expanded={showSteps}
+                  >
+                    {showSteps ? <FiChevronUp className="size-3.5" aria-hidden /> : <FiChevronDown className="size-3.5" aria-hidden />}
+                    {showSteps ? 'Κρύψε τα βήματα' : 'Πώς βγήκε κάθε ποσότητα'}
+                  </button>
                 )}
                 {mode !== 'composite' && (
                   <p className="mt-2 text-(length:--fs-11) text-muted-foreground">
