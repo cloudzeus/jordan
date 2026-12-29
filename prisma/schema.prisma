@@ -4445,6 +4445,15 @@ model InstallRecipe {
   /// Το κύριο υλικό έρχεται σε κλειστή συσκευασία: πόσα m² έχει το κιβώτιο/παλέτα και πώς λέγεται.
   sqmPerPack      Float?
   packLabel       String?
+  /// true = το κιβώτιο ανοίγει και παίρνουμε ακριβώς όσα m² χρειάζονται· false (προεπιλογή) = δεν
+  /// σπάει, η παραγγελία στρογγυλοποιείται προς τα πάνω σε ακέραια κιβώτια.
+  packBreaks      Boolean                  @default(false)
+  /// Πώς μπαίνει στην προσφορά από προεπιλογή: true = αναλυτικά, μία γραμμή ανά υλικό·
+  /// false = μία γραμμή «τοποθέτηση ανά m²» που κρύβει τη σύνθεση από τον πελάτη.
+  offerDetail     Boolean                  @default(true)
+  /// Περιθώριο (%) πάνω στο ΚΟΣΤΟΣ για να βγει η τιμή πώλησης. 0 = πουλάμε στο κόστος.
+  /// Τιμή πώλησης ανά m² = κόστος ανά m² × (1 + marginPct/100).
+  marginPct       Float                    @default(0)
   laborCostPerSqm Float                    @default(0) // εργατικό κόστος ανά m²
   // Υπηρεσία (MTRL) με την οποία μπαίνουν τα εργατικά στον προϋπολογισμό έργου — προαιρετική
   laborMtrl       Int?
@@ -4479,33 +4488,36 @@ model InstallRecipeComponent {
 }
 
 model InstallRecipeLine {
-  id        String         @id @default(cuid())
-  recipeId  String
-  recipe    InstallRecipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
-  mtrl      Int // SoftOne MTRL (βοηθητικό υλικό)
-  code      String
-  name      String
-  unit      String?
+  id         String         @id @default(cuid())
+  recipeId   String
+  recipe     InstallRecipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  mtrl       Int // SoftOne MTRL (βοηθητικό υλικό)
+  code       String
+  name       String
+  unit       String?
   /// ΠΑΡΑΓΩΓΟ — γράφεται πάντα από τον server (`perSqmOf`), ποτέ από τη φόρμα. Όλοι οι υπολογισμοί
   /// το διαβάζουν· η πηγή της αλήθειας είναι τα `qty` + `basis` + `setSqm` + `coats` από κάτω.
-  qtyPerSqm Float // ποσότητα ανά m² (στη βασική μονάδα του είδους)
+  qtyPerSqm  Float // ποσότητα ανά m² (στη βασική μονάδα του είδους)
   /// Ο αριθμός ΟΠΩΣ τον γράφει ο πελάτης, στη βάση που διαλέγει.
-  qty       Float          @default(0)
-  basis     RecipeQtyBasis @default(PER_SQM)
+  qty        Float          @default(0)
+  basis      RecipeQtyBasis @default(PER_SQM)
   /// Πόσα m² καλύπτει το κλειστό σετ — μόνο όταν `basis = PER_SET`.
-  setSqm    Float?
+  setSqm     Float?
   /// Χέρια (στρώσεις). Στο PER_SET είναι ήδη μέσα στη συνταγή του σετ και αγνοείται.
-  coats     Int            @default(1)
+  coats      Int            @default(1)
   /// Περιεχόμενο μίας συσκευασίας στη μονάδα του είδους (σακί 25 kg, δοχείο 5 L): οι παραγγελίες
   /// στρογγυλοποιούνται προς τα πάνω σε ακέραιες συσκευασίες — τα σακιά δεν σπάνε.
-  packSize  Float?
-  packLabel String?
-  wastePct  Float          @default(0) // φύρα (%)
-  unitPrice Float          @default(0) // τιμή ανά μονάδα
+  packSize   Float?
+  packLabel  String?
+  /// true = η συσκευασία σπάει (χύμα, με το κιλό) και παραγγέλνουμε ακριβώς όσο χρειάζεται·
+  /// false (προεπιλογή) = ακέραιες συσκευασίες.
+  packBreaks Boolean        @default(false)
+  wastePct   Float          @default(0) // φύρα (%)
+  unitPrice  Float          @default(0) // τιμή ανά μονάδα
   /// Τι είναι η γραμμή — τροφοδοτεί τον έλεγχο «τι λείπει από αυτή την τοποθέτηση».
-  role      RecipeLineRole @default(OTHER)
-  notes     String?
-  sortOrder Int            @default(0)
+  role       RecipeLineRole @default(OTHER)
+  notes      String?
+  sortOrder  Int            @default(0)
 
   @@index([recipeId, sortOrder])
 }

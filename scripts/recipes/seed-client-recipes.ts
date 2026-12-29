@@ -35,9 +35,9 @@ const PITTURA = 269; // PITTURA ALLA CALCE SV (20kgr) — Τεμάχια
 
 /** Πέτρα/κεραμικό: κόλλα (Κιλά) + αρμόστοκος (Τεμάχια των 5 kg) ανά m². */
 const laying = (gluekg: number, groutkg: number) => [
-  { mtrl: GLUE, qty: gluekg, basis: 'PER_SQM' as const, coats: 1, packSize: 25, packLabel: 'σακί 25 kg', wastePct: 0, unitPrice: 0, role: 'ADHESIVE' as const, setSqm: null,
+  { mtrl: GLUE, qty: gluekg, basis: 'PER_SQM' as const, coats: 1, packSize: 25, packLabel: 'σακί 25 kg', packBreaks: false, wastePct: 0, unitPrice: 0, role: 'ADHESIVE' as const, setSqm: null,
     notes: `${groutkg > 0 ? '' : ''}Χειρόγραφο: ${gluekg} kg ανά m².` },
-  { mtrl: GROUT, qty: round4(groutkg / GROUT_KG_PER_PIECE), basis: 'PER_SQM' as const, coats: 1, packSize: 1, packLabel: 'σακί 5 kg', wastePct: 0, unitPrice: 0, role: 'GROUT' as const, setSqm: null,
+  { mtrl: GROUT, qty: round4(groutkg / GROUT_KG_PER_PIECE), basis: 'PER_SQM' as const, coats: 1, packSize: 1, packLabel: 'σακί 5 kg', packBreaks: false, wastePct: 0, unitPrice: 0, role: 'GROUT' as const, setSqm: null,
     notes: `Χειρόγραφο: ${groutkg} kg ανά m². Το είδος μετριέται σε σακιά των ${GROUT_KG_PER_PIECE} kg.` },
 ];
 
@@ -45,56 +45,56 @@ const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
 
 /** Γραμμή κλειστού σετ: `qty` μονάδες ανά σετ που καλύπτει `setSqm` m². */
 const set = (mtrl: number, qty: number, setSqm: number, role: RecipeInput['lines'][number]['role'], packLabel: string, notes: string | null = null) =>
-  ({ mtrl, qty, basis: 'PER_SET' as const, setSqm, coats: 1, packSize: 1, packLabel, wastePct: 0, unitPrice: 0, role, notes });
+  ({ mtrl, qty, basis: 'PER_SET' as const, setSqm, coats: 1, packSize: null, packLabel, packBreaks: false, wastePct: 0, unitPrice: 0, role, notes });
 
 const RECIPES: RecipeInput[] = [
   // ── Πέτρα ────────────────────────────────────────────────────────────────
   {
     name: 'Bastide — φυσική πέτρα 40/50 × ελεύθερα μήκη', kind: 'STONE', mtrl: 659,
     format: '40 και 50 cm × ελεύθερα μήκη, πάχος 1,8 cm', jointMinMm: 6, jointMaxMm: 7.5,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9 kg/m², αρμόστοκος 1,5 kg/m² για αρμό 6–7,5 mm.',
     lines: laying(9, 1.5), components: [],
   },
   {
     name: 'Saint Geory — φυσική πέτρα 40/50 × ελεύθερα μήκη', kind: 'STONE', mtrl: 660,
     format: '40 και 50 cm × ελεύθερα μήκη, πάχος 1,8 cm', jointMinMm: 6, jointMaxMm: 7.5,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 4, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 4, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,5 kg/m². Θέλει και προστασία — 5,5 €/m² υλικά ανά χέρι συν 4 €/m² εργασία, που μπαίνουν εδώ ως εργατικά. Δέθηκε με το «ΦΥΣΙΚΗ ΠΕΤΡΑ ST. GEORGE» του μητρώου.',
     lines: laying(9, 1.5), components: [],
   },
   {
     name: 'Monastero 60×90 — πέτρινο δάπεδο', kind: 'STONE', mtrl: null,
     format: '60×90 cm, πάχος 2 cm', jointMinMm: 6, jointMaxMm: 7.5,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,1 kg/m². Το μητρώο έχει Monastero 40×90 και 40×ελεύθερο, όχι 60×90 — διαλέξτε κύριο υλικό.',
     lines: laying(9, 1.1), components: [],
   },
   {
     name: 'Monastero opus — πέτρινο δάπεδο σε πλέξη', kind: 'STONE', mtrl: null,
     format: 'opus: 40×60 / 40×40 / 40×20 cm, πάχος 2 cm', jointMinMm: 6, jointMaxMm: 7.5,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,6 kg/m² — η πλέξη έχει περισσότερο αρμό ανά m² από το 60×90.',
     lines: laying(9, 1.6), components: [],
   },
   {
     name: 'Cardo 100×60 — πέτρινο δάπεδο', kind: 'STONE', mtrl: 235,
     format: '100×60 cm, πάχος 2 cm', jointMinMm: 7, jointMaxMm: 10,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: 16, packLabel: 'κιβώτιο 16 m²',
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: 16, packLabel: 'κιβώτιο 16 m²', packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,0 kg/m². Έρχεται σε κιβώτια των 16 m² — η παραγγελία στρογγυλοποιείται σε ακέραια κιβώτια.',
     lines: laying(9, 1.0), components: [],
   },
   {
     name: 'Cardo opus — πέτρινο δάπεδο σε πλέξη', kind: 'STONE', mtrl: 558,
     format: 'opus: 40×60 / 40×40 / 40×20 / 20×20 cm, πάχος 2 cm', jointMinMm: 7.5, jointMaxMm: 8,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,6 kg/m². Δέθηκε με το «CARDO σε βυζαντινή πλέξη» του μητρώου — επιβεβαιώστε ότι είναι το ίδιο.',
     lines: laying(9, 1.6), components: [],
   },
   {
     name: 'Old wood — φυσική πέτρα 40/50 × ελεύθερα μήκη', kind: 'STONE', mtrl: null,
     format: '40 και 50 cm × ελεύθερα μήκη, πάχος 1,8 cm', jointMinMm: 6, jointMaxMm: 7.5,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 9, αρμόστοκος 1,5 kg/m². Το είδος λείπει από το μητρώο.',
     lines: laying(9, 1.5), components: [],
   },
@@ -102,14 +102,14 @@ const RECIPES: RecipeInput[] = [
   {
     name: 'Cotto χειροποίητο 15×30', kind: 'TILE', mtrl: 725,
     format: '15×30 cm, πάχος 2,5 cm', jointMinMm: 7, jointMaxMm: 7,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 10, αρμόστοκος 3,0 kg/m². Το πλάτος αρμού δεν γράφεται στο χαρτί — τα 3,0 kg/m² αντιστοιχούν σε ~7 mm. Θέλει και προστασία (Fila W68, 7–8 m²/λίτρο ανά χέρι), που λείπει από το μητρώο.',
     lines: laying(10, 3.0), components: [],
   },
   {
     name: 'Cotto χειροποίητο 12,5×25', kind: 'TILE', mtrl: null,
     format: '12,5×25 cm, πάχος 2,5 cm', jointMinMm: 6.5, jointMaxMm: 6.5,
-    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 10, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Συνταγή του πελάτη: κόλλα 10, αρμόστοκος 3,3 kg/m² (~6,5 mm αρμός). Το είδος λείπει από το μητρώο.',
     lines: laying(10, 3.3), components: [],
   },
@@ -117,7 +117,7 @@ const RECIPES: RecipeInput[] = [
   {
     name: 'Τσιμεντοκονία Microdur — σετ 40 m²', kind: 'CEMENT_MORTAR', mtrl: null,
     format: null, jointMinMm: null, jointMaxMm: null,
-    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Κλειστό σετ του πελάτη για 40 m²: 1 Primer 100, 2 Base, 2 Medium, 1 Hydroprimer, 1 AquaMAX. Η ελάχιστη επιφάνεια είναι 40 m² — τα σετ δεν σπάνε.',
     lines: [
       set(PRIMER100, 1, 40, 'PRIMER', 'δοχείο 5 L'),
@@ -131,7 +131,7 @@ const RECIPES: RecipeInput[] = [
   {
     name: 'Τσιμεντοκονία Microdur Antislip — σετ 40 m²', kind: 'CEMENT_MORTAR', mtrl: null,
     format: null, jointMinMm: null, jointMaxMm: null,
-    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Το αντιολισθητικό σετ του πελάτη για 40 m²: 4 Base αντί για 2 Base + 2 Medium — χονδρόκοκκο, χωρίς φίνα στρώση.',
     lines: [
       set(PRIMER100, 1, 40, 'PRIMER', 'δοχείο 5 L'),
@@ -144,7 +144,7 @@ const RECIPES: RecipeInput[] = [
   {
     name: 'Intonachino a calce — σετ 150 m²', kind: 'CEMENT_MORTAR', mtrl: null,
     format: null, jointMinMm: null, jointMaxMm: null,
-    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Κλειστό σετ του πελάτη για 150 m²: 15 σακιά A calce των 20 kg = 300 kg (2,0 kg/m²) και 1 Isoquartz. Στο χαρτί το Isoquartz είναι 15 kg — το μητρώο έχει μόνο δοχείο 5 L.',
     lines: [
       // Το INT.A.CALCE μετριέται σε ΚΙΛΑ: 15 σακιά × 20 kg = 300 kg ανά σετ.
@@ -156,7 +156,7 @@ const RECIPES: RecipeInput[] = [
   {
     name: 'Argila — σετ 150 m²', kind: 'CEMENT_MORTAR', mtrl: null,
     format: null, jointMinMm: null, jointMaxMm: null,
-    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Κλειστό σετ του πελάτη για 150 m²: 15 σακιά Fine των 25 kg (2,5 kg/m²) και 10 Isoquartz των 15 kg. Το μητρώο έχει «ΕΠΙΧΡΙΣΜΑ ΑΡΓΙΛΟΥ 20 kg» και Isoquartz σε δοχείο 5 L — επιβεβαιώστε τις συσκευασίες.',
     lines: [
       set(ARGILA, 15, 150, 'OTHER', 'σακί 20 kg', 'Χειρόγραφο: 15 σακιά Fine των 25 kg ανά 150 m².'),
@@ -167,7 +167,7 @@ const RECIPES: RecipeInput[] = [
   {
     name: 'Pittura alla calce — σετ 100 m²', kind: 'CEMENT_MORTAR', mtrl: null,
     format: null, jointMinMm: null, jointMaxMm: null,
-    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null,
+    materialPrice: 0, wastePct: 0, laborCostPerSqm: 0, laborMtrl: null, sqmPerPack: null, packLabel: null, packBreaks: false, offerDetail: true, marginPct: 0,
     description: 'Κλειστό σετ του πελάτη για 100 m²: 1 Pittura alla calce 20 kg (0,2 kg/m²) και 2 Isoquartz για αστάρι.',
     lines: [
       set(PITTURA, 1, 100, 'OTHER', 'σακί 20 kg'),

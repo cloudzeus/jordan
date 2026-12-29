@@ -243,11 +243,11 @@ function QuickEdit({ recipe: r, tone, onDone }: { recipe: RecipeView; tone: stri
       const res = await saveRecipeAction(r.id, {
         name: r.name, kind: r.kind, description: r.description, mtrl: r.mtrl,
         materialPrice: priceN, wastePct: wasteN, laborCostPerSqm: laborN, laborMtrl: r.labor?.mtrl ?? null,
-        format: r.format, jointMinMm: r.jointMinMm, jointMaxMm: r.jointMaxMm, sqmPerPack: r.sqmPerPack, packLabel: r.packLabel,
+        format: r.format, jointMinMm: r.jointMinMm, jointMaxMm: r.jointMaxMm, sqmPerPack: r.sqmPerPack, packLabel: r.packLabel, packBreaks: r.packBreaks, offerDetail: r.offerDetail, marginPct: r.marginPct,
         // Η γρήγορη επεξεργασία αλλάζει ΜΟΝΟ τιμή/φύρα/εργατικά — οι γραμμές περνούν αυτούσιες.
         lines: r.lines.map((l) => ({
           mtrl: l.mtrl, qty: l.qty, basis: l.basis, setSqm: l.setSqm, coats: l.coats,
-          packSize: l.packSize, packLabel: l.packLabel, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role,
+          packSize: l.packSize, packLabel: l.packLabel, packBreaks: l.packBreaks, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role,
         })),
       });
       if (!res.ok) throw new Error(res.message);

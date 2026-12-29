@@ -55,6 +55,15 @@ export function RecipeLinesDialog({ open, onOpenChange, onAdd, scope }: {
   }, [open]);
 
   const recipe = recipes?.find((r) => r.id === recipeId) ?? null;
+  // Η συνταγή φέρνει τις δικές της προεπιλογές (περιθώριο, αναλυτικά ή μία γραμμή)· ο χρήστης τις αλλάζει.
+  const [prevRecipeId, setPrevRecipeId] = React.useState('');
+  if (prevRecipeId !== recipeId) {
+    setPrevRecipeId(recipeId);
+    if (recipe) {
+      setMarkup(recipe.marginPct > 0 ? String(recipe.marginPct).replace('.', ',') : '');
+      setMode(recipe.offerDetail ? 'detailed' : 'bundled');
+    }
+  }
   const sqmN = parseDecimal(sqm);
   const sqmOk = Number.isFinite(sqmN) && sqmN > 0;
   const markupN = markup.trim() === '' ? 0 : parseDecimal(markup);

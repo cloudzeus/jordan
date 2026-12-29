@@ -14,7 +14,7 @@ export type RecipeLineView = {
   qtyPerSqm: number; wastePct: number; unitPrice: number; notes: string | null; role: RecipeLineRole;
   /** Όπως το έγραψε ο χρήστης. */
   qty: number; basis: QtyBasis; setSqm: number | null; coats: number;
-  packSize: number | null; packLabel: string | null;
+  packSize: number | null; packLabel: string | null; packBreaks: boolean;
 };
 
 export type RecipeView = {
@@ -34,6 +34,11 @@ export type RecipeView = {
   jointMaxMm: number | null;
   sqmPerPack: number | null;
   packLabel: string | null;
+  packBreaks: boolean;
+  /** Αναλυτικά στην προσφορά (μία γραμμή ανά υλικό) ή μία γραμμή «τοποθέτηση ανά m²». */
+  offerDetail: boolean;
+  /** Περιθώριο (%) πάνω στο κόστος — βγάζει την τιμή πώλησης. */
+  marginPct: number;
   /** Η μικρότερη επιφάνεια που έχει νόημα: κιβώτιο ή κλειστό σετ. 0 = χωρίς περιορισμό. */
   minSqm: number;
   /** Υπηρεσία με την οποία μπαίνουν τα εργατικά στον προϋπολογισμό έργου. */
@@ -63,6 +68,9 @@ export const recipeInput = z.object({
   jointMaxMm: z.number().min(0).max(100).nullish().transform((v) => v ?? null),
   sqmPerPack: z.number().positive().max(1e5).nullish().transform((v) => v ?? null),
   packLabel: z.string().trim().max(40).nullish().transform((v) => v || null),
+  packBreaks: z.boolean().default(false),
+  offerDetail: z.boolean().default(true),
+  marginPct: pct.default(0),
   lines: z.array(z.object({
     mtrl: z.number().int().positive(),
     /** Ο αριθμός όπως γράφτηκε· η βάση λέει τι σημαίνει. */
@@ -72,6 +80,7 @@ export const recipeInput = z.object({
     coats: z.number().int().min(1, 'Τουλάχιστον ένα χέρι').max(20).default(1),
     packSize: z.number().positive().max(1e6).nullish().transform((v) => v ?? null),
     packLabel: z.string().trim().max(40).nullish().transform((v) => v || null),
+    packBreaks: z.boolean().default(false),
     wastePct: pct.default(0),
     unitPrice: money.default(0),
     /** Τι ΕΙΝΑΙ το υλικό — τροφοδοτεί τον έλεγχο «τι λείπει από αυτή την τοποθέτηση». */
@@ -110,14 +119,14 @@ const loadRows = (where: { id?: string } = {}) => prisma.installRecipe.findMany(
 
 /** Κοινό χτίσιμο view από οποιαδήποτε εγγραφή συνταγής (με τις γραμμές της), με έτοιμα τα στάδια. */
 function viewOf(
-  r: { id: string; name: string; kind: RecipeKind; description: string | null; mtrl: number | null; mtrlCode: string | null; mtrlName: string | null; mtrlUnit: string | null; materialPrice: number; wastePct: number; laborCostPerSqm: number; laborMtrl: number | null; laborCode: string | null; laborName: string | null; format: string | null; jointMinMm: number | null; jointMaxMm: number | null; sqmPerPack: number | null; packLabel: string | null; copiedFromId: string | null; updatedAt: Date; lines: Row['lines'] },
+  r: { id: string; name: string; kind: RecipeKind; description: string | null; mtrl: number | null; mtrlCode: string | null; mtrlName: string | null; mtrlUnit: string | null; materialPrice: number; wastePct: number; laborCostPerSqm: number; laborMtrl: number | null; laborCode: string | null; laborName: string | null; format: string | null; jointMinMm: number | null; jointMaxMm: number | null; sqmPerPack: number | null; packLabel: string | null; packBreaks: boolean; offerDetail: boolean; marginPct: number; copiedFromId: string | null; updatedAt: Date; lines: Row['lines'] },
   names: Map<string, string>,
   components: RecipeView[],
 ): RecipeView {
   const lines = r.lines.map((l) => ({
     id: l.id, mtrl: l.mtrl, code: l.code, name: l.name, unit: l.unit,
     qtyPerSqm: l.qtyPerSqm, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role as RecipeLineRole,
-    qty: l.qty, basis: l.basis as QtyBasis, setSqm: l.setSqm, coats: l.coats, packSize: l.packSize, packLabel: l.packLabel,
+    qty: l.qty, basis: l.basis as QtyBasis, setSqm: l.setSqm, coats: l.coats, packSize: l.packSize, packLabel: l.packLabel, packBreaks: l.packBreaks,
   }));
   const own = recipeCost({ materialPrice: r.materialPrice, wastePct: r.wastePct, laborCostPerSqm: r.laborCostPerSqm, lines });
   return {
@@ -125,7 +134,8 @@ function viewOf(
     mtrl: r.mtrl, mtrlCode: r.mtrlCode, mtrlName: r.mtrlName, mtrlUnit: r.mtrlUnit,
     materialPrice: r.materialPrice, wastePct: r.wastePct, laborCostPerSqm: r.laborCostPerSqm,
     format: r.format, jointMinMm: r.jointMinMm, jointMaxMm: r.jointMaxMm, sqmPerPack: r.sqmPerPack, packLabel: r.packLabel,
-    minSqm: minOrderSqm({ sqmPerPack: r.sqmPerPack, lines }),
+    packBreaks: r.packBreaks, offerDetail: r.offerDetail, marginPct: r.marginPct,
+    minSqm: minOrderSqm({ sqmPerPack: r.sqmPerPack, packBreaks: r.packBreaks, lines }),
     labor: r.laborMtrl ? { mtrl: r.laborMtrl, code: r.laborCode ?? '', name: r.laborName ?? '' } : null,
     copiedFrom: r.copiedFromId && names.has(r.copiedFromId) ? { id: r.copiedFromId, name: names.get(r.copiedFromId)! } : null,
     updatedAt: r.updatedAt.toISOString(),
@@ -188,6 +198,7 @@ async function buildData(input: RecipeInput) {
       laborMtrl: input.laborMtrl, laborCode: labor?.code ?? null, laborName: labor?.name ?? null,
       format: input.format, jointMinMm: input.jointMinMm, jointMaxMm: input.jointMaxMm,
       sqmPerPack: input.sqmPerPack, packLabel: input.packLabel,
+      packBreaks: input.packBreaks, offerDetail: input.offerDetail, marginPct: input.marginPct,
     },
     lines: input.lines.map((l, i) => {
       const it = items.get(l.mtrl)!;
@@ -197,7 +208,7 @@ async function buildData(input: RecipeInput) {
       return {
         mtrl: l.mtrl, code: it.code, name: it.name, unit: it.unit, qtyPerSqm,
         qty: l.qty, basis: l.basis, setSqm: l.basis === 'PER_SET' ? l.setSqm : null, coats: l.basis === 'PER_SET' ? 1 : l.coats,
-        packSize: l.packSize, packLabel: l.packLabel,
+        packSize: l.packSize, packLabel: l.packLabel, packBreaks: l.packBreaks,
         wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role, sortOrder: i,
       };
     }),
@@ -277,10 +288,10 @@ export async function copyRecipe(id: string, input: RecipeCopyInput, userId: str
     laborCostPerSqm: src.laborCostPerSqm,
     laborMtrl: src.laborMtrl,
     format: src.format, jointMinMm: src.jointMinMm, jointMaxMm: src.jointMaxMm,
-    sqmPerPack: src.sqmPerPack, packLabel: src.packLabel,
+    sqmPerPack: src.sqmPerPack, packLabel: src.packLabel, packBreaks: src.packBreaks, offerDetail: src.offerDetail, marginPct: src.marginPct,
     lines: src.lines.map((l) => ({
       mtrl: l.mtrl, qty: l.qty, basis: l.basis, setSqm: l.setSqm, coats: l.coats,
-      packSize: l.packSize, packLabel: l.packLabel, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role,
+      packSize: l.packSize, packLabel: l.packLabel, packBreaks: l.packBreaks, wastePct: l.wastePct, unitPrice: l.unitPrice, notes: l.notes, role: l.role,
     })),
     components: [],
   });

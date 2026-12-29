@@ -122,10 +122,15 @@ export const effectiveWastePct = (basePct: number, sqm: number) =>
   round((Number.isFinite(basePct) ? basePct : 0) + areaWasteAddPct(sqm), 2);
 
 // ── Συσκευασίες: τα σακιά δεν σπάνε ────────────────────────────────────────────────────────────
+/** Τιμή πώλησης από κόστος και περιθώριο. Μία πόρτα, ώστε καμία οθόνη να μη βγάλει άλλο νούμερο. */
+export const sellFromCost = (cost: number, marginPct: number) =>
+  round(cost * (1 + (Number.isFinite(marginPct) && marginPct > 0 ? marginPct : 0) / 100), 2);
+
 export type PackPlan = { packs: number; ordered: number; leftover: number };
 
 /** Πόσες ακέραιες συσκευασίες χρειάζονται, τι ποσότητα βγαίνει τελικά και τι περισσεύει. */
-export function packsFor(qty: number, packSize: number | null | undefined): PackPlan | null {
+export function packsFor(qty: number, packSize: number | null | undefined, breaks = false): PackPlan | null {
+  if (breaks) return null; // η συσκευασία σπάει: παίρνουμε ακριβώς όσο χρειάζεται
   if (!(Number.isFinite(packSize) && (packSize as number) > 0)) return null;
   const size = packSize as number;
   const need = Number.isFinite(qty) && qty > 0 ? qty : 0;
@@ -142,9 +147,9 @@ export const orderQty = (row: { qty: number; pack: PackPlan | null }) => (row.pa
  * — ένα κιβώτιο πέτρας (m²/κιβώτιο) ή ένα κλειστό σετ συστήματος (m²/σετ). Κάτω από αυτό ο
  * πελάτης πληρώνει υλικό που δεν θα μπει.
  */
-export function minOrderSqm(r: { sqmPerPack?: number | null; lines: { basis?: QtyBasis; setSqm?: number | null }[] }): number {
+export function minOrderSqm(r: { sqmPerPack?: number | null; packBreaks?: boolean; lines: { basis?: QtyBasis; setSqm?: number | null }[] }): number {
   const steps = [
-    Number.isFinite(r.sqmPerPack) && (r.sqmPerPack as number) > 0 ? (r.sqmPerPack as number) : 0,
+    !r.packBreaks && Number.isFinite(r.sqmPerPack) && (r.sqmPerPack as number) > 0 ? (r.sqmPerPack as number) : 0,
     ...r.lines.map((l) => (l.basis === 'PER_SET' && Number.isFinite(l.setSqm) && (l.setSqm as number) > 0 ? (l.setSqm as number) : 0)),
   ];
   return round(Math.max(0, ...steps), 3);
@@ -155,6 +160,8 @@ export type RecipeLineCalcInput = {
   /** Περιεχόμενο μίας συσκευασίας στη μονάδα του είδους (σακί 25 kg, δοχείο 5 L) — για ακέραιες παραγγελίες. */
   packSize?: number | null;
   packLabel?: string | null;
+  /** true = η συσκευασία σπάει (χύμα): παραγγέλνουμε ακριβώς όσο χρειάζεται, χωρίς στρογγυλοποίηση. */
+  packBreaks?: boolean;
   /** Ο αριθμός όπως γράφτηκε στη συνταγή — μόνο για να εξηγηθεί ο υπολογισμός (βλ. `qtySteps`). */
   qty?: number;
   basis?: QtyBasis;
@@ -249,6 +256,7 @@ function qtySteps(o: {
   net: number;
   pack: PackPlan | null;
   packLabel: string | null;
+  breaks?: boolean;
 }): string[] {
   const steps: string[] = [];
   const u = unitOf(o.unit);
@@ -271,7 +279,10 @@ function qtySteps(o: {
   } else if (!w) {
     steps.push(`${n(o.area, 3)} m² χωρίς φύρα = ${n(o.net, 3)}${u}`);
   }
-  // Βήμα 4 — ακέραιες συσκευασίες.
+  // Βήμα 4 — ακέραιες συσκευασίες, ή ρητή σημείωση ότι σπάει.
+  if (!o.pack && o.breaks && o.packLabel) {
+    steps.push(`Η συσκευασία (${o.packLabel}) σπάει — παραγγέλνουμε ακριβώς ${n(o.net, 3)}${u}`);
+  }
   if (o.pack) {
     const label = o.packLabel || 'συσκευασία';
     steps.push(
@@ -287,7 +298,7 @@ function qtySteps(o: {
  * κάθε βοηθητικό και πόσο εργατικό. Για προσφορές και παραγγελίες υλικών.
  */
 export function recipeForArea(
-  r: Omit<RecipeCalcInput, 'lines'> & { mtrlName?: string | null; sqmPerPack?: number | null; packLabel?: string | null; lines: (RecipeLineCalcInput & { name: string; unit: string | null })[] },
+  r: Omit<RecipeCalcInput, 'lines'> & { mtrlName?: string | null; sqmPerPack?: number | null; packLabel?: string | null; packBreaks?: boolean; lines: (RecipeLineCalcInput & { name: string; unit: string | null })[] },
   sqm: number,
 ): { rows: RecipeQuantity[]; labor: number; total: number } {
   const area = Number.isFinite(sqm) && sqm > 0 ? sqm : 0;
@@ -296,23 +307,23 @@ export function recipeForArea(
   const mainWaste = effectiveWastePct(r.wastePct, area);
   const mainAdd = areaWasteAddPct(area);
   const mainQty = round(area * wasteFactor(mainWaste), 3);
-  const mainPack = packsFor(mainQty, r.sqmPerPack);
+  const mainPack = packsFor(mainQty, r.sqmPerPack, r.packBreaks);
   rows.push({
     key: 'main', name: r.mtrlName || 'Κύριο υλικό', unit: 'm²', qty: mainQty, cost: round(mainQty * r.materialPrice, 2),
     pack: mainPack, packLabel: r.packLabel ?? null,
     steps: qtySteps({
-      area, unit: 'm²', perSqm: 1, written: null, wastePct: mainWaste, net: mainQty, pack: mainPack, packLabel: r.packLabel ?? null,
+      area, unit: 'm²', perSqm: 1, written: null, wastePct: mainWaste, net: mainQty, pack: mainPack, packLabel: r.packLabel ?? null, breaks: r.packBreaks,
       wasteNote: mainAdd > 0 ? `${n(r.wastePct, 2)}% της συνταγής και +${n(mainAdd, 2)}% επειδή τα ${n(area, 3)} m² είναι μικρή επιφάνεια` : null,
     }),
   });
   r.lines.forEach((l, i) => {
     const qty = round(area * l.qtyPerSqm * wasteFactor(l.wastePct), 3);
-    const pack = packsFor(qty, l.packSize);
+    const pack = packsFor(qty, l.packSize, l.packBreaks);
     rows.push({
       key: `l${i}`, name: l.name, unit: l.unit, qty, cost: round(qty * l.unitPrice, 2),
       pack, packLabel: l.packLabel ?? null,
       steps: qtySteps({
-        area, unit: l.unit, perSqm: l.qtyPerSqm, wastePct: l.wastePct, net: qty, pack, packLabel: l.packLabel ?? null,
+        area, unit: l.unit, perSqm: l.qtyPerSqm, wastePct: l.wastePct, net: qty, pack, packLabel: l.packLabel ?? null, breaks: l.packBreaks,
         written: { qty: l.qty ?? l.qtyPerSqm, basis: l.basis ?? 'PER_SQM', setSqm: l.setSqm, coats: l.coats ?? 1 },
       }),
     });

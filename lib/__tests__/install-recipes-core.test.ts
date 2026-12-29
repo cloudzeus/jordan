@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OFFER_SCOPES, areaWasteAddPct, effectiveWastePct, includedCost, lineCostPerSqm, lineQtyWithWaste, minOrderSqm, orderQty, packsFor, parseDecimal, perSqmOf, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
+import { OFFER_SCOPES, areaWasteAddPct, effectiveWastePct, includedCost, lineCostPerSqm, lineQtyWithWaste, minOrderSqm, orderQty, packsFor, parseDecimal, perSqmOf, recipeCost, recipeForArea, recipeToOfferLines, scopeExcluded, scopeInclude, scopeOf, sellFromCost, sumRecipeCosts, wasteFactor } from '../install-recipes-core';
 
 const recipe = {
   mtrlName: 'Πλακάκι 60x60',
@@ -292,5 +292,37 @@ describe('εξήγηση του υπολογισμού', () => {
         expect(t.length).toBeGreaterThan(5);
       }
     }
+  });
+});
+
+describe('συσκευασία που σπάει και τιμή πώλησης', () => {
+  it('χωρίς σπάσιμο στρογγυλοποιεί σε ακέραιες συσκευασίες', () => {
+    const p = packsFor(27, 25);
+    expect(p).toEqual({ packs: 2, ordered: 50, leftover: 23 });
+  });
+
+  it('όταν σπάει, δεν υπάρχει πλάνο συσκευασιών — παίρνουμε ακριβώς όσο θέλουμε', () => {
+    expect(packsFor(27, 25, true)).toBeNull();
+  });
+
+  it('η ελάχιστη επιφάνεια αγνοεί κιβώτιο που σπάει', () => {
+    expect(minOrderSqm({ sqmPerPack: 16, lines: [] })).toBe(16);
+    expect(minOrderSqm({ sqmPerPack: 16, packBreaks: true, lines: [] })).toBe(0);
+  });
+
+  it('η γραμμή που σπάει παραγγέλνει το καθαρό, η άλλη ακέραιες συσκευασίες', () => {
+    const base = { name: 'Κόλλα', unit: 'Κιλά', qtyPerSqm: 10, wastePct: 0, unitPrice: 1, packSize: 25 };
+    const r = (breaks: boolean) => recipeForArea({
+      mtrl: 1, mtrlName: 'Πλακάκι', materialPrice: 0, wastePct: 0, laborCostPerSqm: 0,
+      lines: [{ ...base, packBreaks: breaks }],
+    }, 11).rows[1];
+    expect(orderQty(r(false))).toBe(125); // 110 kg → 5 σακιά των 25
+    expect(orderQty(r(true))).toBe(110);  // χύμα, ακριβώς όσο χρειάζεται
+  });
+
+  it('η τιμή πώλησης είναι το κόστος συν το περιθώριο', () => {
+    expect(sellFromCost(35.52, 0)).toBe(35.52);
+    expect(sellFromCost(35.52, 25)).toBe(44.4);
+    expect(sellFromCost(10, -5)).toBe(10); // αρνητικό περιθώριο αγνοείται
   });
 });
